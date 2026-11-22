@@ -177,6 +177,12 @@ None yet.
 
 ## Evidence
 
+- 1: `git log --oneline --no-merges origin/master..HEAD` → only #89 intent/spec/plan commits; `go test ./...` → ok (exit 0)
+- 2: `git grep -n '^<<<<<<<'` → nothing; `grep -c takeNoTaps AgentScreens.kt` → 0; AgentScreens adds only `QuestionChangedNote(d.id, agent.pane)`
+- 2: per-file `+`/`-` lines of AndroidManifest.xml, Android.kt, Herdr.kt, MainActivity.kt, HerdrTest.kt → same as `git show 608546a` for each
+- 2: `git grep` → FluxCore.device/locked/scheduler/init, HerdrSync.read/sendKeys/sendPrompt (same signatures as ea8bb86), MainActivity.ACTION_OPEN_AGENT/EXTRA_DEVICE/EXTRA_PANE, Theme.Flux.Invisible exist
+- 2 red: `git grep -n QuestionChangedNote origin/master -- android` → nothing (the note is missing before the pick)
+
 ## Review triage
 
 - codex-plan r1: 5 findings

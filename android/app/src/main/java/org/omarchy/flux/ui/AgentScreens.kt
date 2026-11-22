@@ -1780,6 +1780,7 @@ private fun AgentDock(
     }
     val asking = blocked && choices.isNotEmpty() && !writing
     Column(Modifier.fillMaxWidth().dockFrame(shape).padding(DockPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        QuestionChangedNote(d.id, agent.pane)
         when {
             blocked -> {
                 AskHeader(
