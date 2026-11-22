@@ -182,6 +182,8 @@ None yet.
 - 2: per-file `+`/`-` lines of AndroidManifest.xml, Android.kt, Herdr.kt, MainActivity.kt, HerdrTest.kt → same as `git show 608546a` for each
 - 2: `git grep` → FluxCore.device/locked/scheduler/init, HerdrSync.read/sendKeys/sendPrompt (same signatures as ea8bb86), MainActivity.ACTION_OPEN_AGENT/EXTRA_DEVICE/EXTRA_PANE, Theme.Flux.Invisible exist
 - 2 red: `git grep -n QuestionChangedNote origin/master -- android` → nothing (the note is missing before the pick)
+- 3: `git grep -n '^<<<<<<<'` → nothing; `git grep -n "fun replyMatches"` → AgentDialogs.kt:207; `git diff --cached --stat 3ed01e5 -- AgentNotice.kt AgentDialogs.kt AgentNoticeTest.kt` → empty; Android.kt and AgentAnswerActivity.kt hunks → same as `git show 3ed01e5`; docs/herdr.md hunk dropped (conflicted on WP8 text) for step 5
+- 3 red: `git grep -n "fun replyMatches" be462fc -- android` → nothing (the check is missing before the fix)
 
 ## Review triage
 
