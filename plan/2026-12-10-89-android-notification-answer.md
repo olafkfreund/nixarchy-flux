@@ -184,6 +184,8 @@ None yet.
 - 2 red: `git grep -n QuestionChangedNote origin/master -- android` → nothing (the note is missing before the pick)
 - 3: `git grep -n '^<<<<<<<'` → nothing; `git grep -n "fun replyMatches"` → AgentDialogs.kt:207; `git diff --cached --stat 3ed01e5 -- AgentNotice.kt AgentDialogs.kt AgentNoticeTest.kt` → empty; Android.kt and AgentAnswerActivity.kt hunks → same as `git show 3ed01e5`; docs/herdr.md hunk dropped (conflicted on WP8 text) for step 5
 - 3 red: `git grep -n "fun replyMatches" be462fc -- android` → nothing (the check is missing before the fix)
+- 4: `git diff --stat ea8bb86 -- AgentAnswerActivity.kt AgentNotice.kt AgentDialogs.kt` → empty (also empty against upstream/master); `git grep -n '^<<<<<<<'` → nothing; `go test ./...` → ok (exit 0); docs/herdr.md hunk dropped for step 5
+- 4 red: `git diff --stat ea8bb86 -- AgentAnswerActivity.kt AgentNotice.kt AgentDialogs.kt` before the pick → 1 file changed, 5 insertions(+), 19 deletions(-)
 
 ## Review triage
 
