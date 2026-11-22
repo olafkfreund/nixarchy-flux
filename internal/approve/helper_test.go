@@ -25,7 +25,9 @@ type fakeFluxd struct {
 	answer   func(params map[string]any) (state map[string]any, rpcErr map[string]any)
 	// startErr, when set, is the error of approve.request.
 	startErr map[string]any
-	timeout  int
+	// holdRequest, when set, leaves approve.request without an answer.
+	holdRequest bool
+	timeout     int
 	// cancels gets the ID of each approve.cancel.
 	cancels chan string
 }
@@ -82,6 +84,8 @@ func (f *fakeFluxd) serve(c net.Conn) {
 			f.mu.Unlock()
 			last = req.Params
 			switch {
+			case f.holdRequest:
+				continue
 			case f.startErr != nil:
 				reply["error"] = f.startErr
 			case req.Method == "approve.request":
@@ -271,8 +275,11 @@ func TestHelperStopsAtOnce(t *testing.T) {
 	if time.Since(start) > 2*time.Second {
 		t.Fatalf("the helper did not stop at once: %v", time.Since(start))
 	}
-	if out.Len() != 0 {
-		t.Fatalf("the helper printed %q", out.String())
+	// Only a missing key file prints nothing. The other 2 stops print their
+	// reason, see TestHelperPrintsTheReason.
+	want := reasonFluxd + "\n" + reasonPhone + "\n"
+	if out.String() != want {
+		t.Fatalf("the helper printed %q, want %q", out.String(), want)
 	}
 }
 

@@ -203,7 +203,7 @@ Revert the merge commit of the PR. No config, data or protocol changes.
 
 ## Deviations
 
-None yet.
+- Step 3: the Android approval tests (`./gradlew testDebugUnitTest --tests '*Approve*'`) could not run here: no Android SDK on this host ("SDK location not found"). Step 3 changes no Android file; CI's Android job runs them.
 
 ## Evidence
 
@@ -213,6 +213,12 @@ None yet.
 - 2 red: `go test ./internal/desktop -run DNDShellCall` (before the fix) → FAIL dnd_test.go:50: isDnd on: got false, false
 - 2: `go test ./internal/desktop` → ok flux/internal/desktop
 - O3: `go test ./internal/desktop -run DNDShellCall` → ok
+- 3 red: `go test ./internal/approve -run CallerStopsEarly` (plain cherry-pick of bc13430) → FAIL reason_test.go:219: Reason gives "fluxd does not answer, so the phone cannot get the request. Run: flux-cli doctor"
+- 3: `go test ./internal/approve ./cmd/flux` → ok flux/internal/approve, ok flux/cmd/flux
+- 3: `flux-nix approve status` (branch build, packager=nix) → "sudo does not ask the phone. To turn it on, set services.flux.approve.services in NixOS." and "polkit-1 cannot ask the phone: polkit-1 is not supported on Nix"
+- 3: `flux-nix doctor` → "- polkit-1 cannot ask the phone: polkit-1 is not supported on Nix", no "not installed" line
+- O4: internal/approve/reason_test.go
+- O2: `flux-nix doctor` → "✓ herdr-core 0.1.21 runs, so the phone can show the agents of the herdr app"
 
 ## Review triage
 

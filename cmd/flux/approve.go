@@ -257,26 +257,7 @@ func approveStatus() error {
 	}
 	pam := approve.SystemPAM()
 	for _, s := range approve.PAMServices {
-		var unsupported error
-		if nixBuild() && s == "polkit-1" {
-			unsupported = errors.New("polkit-1 is not supported on Nix")
-		} else if !nixBuild() {
-			unsupported = checkServices([]string{s})
-		}
-		switch {
-		case unsupported != nil && pam.Uses(s):
-			fmt.Printf("%s runs the helper, but it cannot ask the phone: %v\n", s, unsupported)
-		case unsupported != nil:
-			fmt.Printf("%s cannot ask the phone: %v\n", s, unsupported)
-		case pam.Uses(s):
-			fmt.Printf("%s asks the phone first.\n", s)
-		default:
-			if nixBuild() {
-				fmt.Printf("%s does not ask the phone. To turn it on, set services.flux.approve.services in NixOS.\n", s)
-			} else {
-				fmt.Printf("%s does not ask the phone. To turn it on, run: sudo flux-cli approve enable %s\n", s, s)
-			}
-		}
+		fmt.Println(serviceLine(s, pam.Uses(s), serviceUnsupported(s), nixBuild()))
 	}
 	// The helper uses a fixed socket. A fluxd with FLUX_SOCKET or another
 	// XDG_RUNTIME_DIR listens elsewhere, and the helper cannot find it.
@@ -286,6 +267,53 @@ func approveStatus() error {
 		fmt.Printf("fluxd does not answer on %s, so every request goes to the password: %v\n", approve.SocketPath(u.UID), err)
 	}
 	return nil
+}
+
+// serviceUnsupported returns why a PAM service cannot ask the phone, or
+// nil. A Nix build does not support polkit-1 and has no Arch helper paths to
+// check for the other services.
+func serviceUnsupported(s string) error {
+	if nixBuild() {
+		if s == "polkit-1" {
+			return errors.New("polkit-1 is not supported on Nix")
+		}
+		return nil
+	}
+	return checkServices([]string{s})
+}
+
+// serviceLine returns the line of flux-cli approve status for 1 PAM
+// service. uses is true when the PAM file of the service runs the helper.
+// unsupported is the error of serviceUnsupported for the service. nix is
+// true for a Nix build, where NixOS turns a service on.
+func serviceLine(s string, uses bool, unsupported error, nix bool) string {
+	switch {
+	case unsupported != nil && uses:
+		return fmt.Sprintf("%s runs the helper, but it cannot ask the phone: %v", s, unsupported)
+	case unsupported != nil:
+		return fmt.Sprintf("%s cannot ask the phone: %v", s, unsupported)
+	case uses:
+		return fmt.Sprintf("%s asks the phone first.", s)
+	case nix:
+		return fmt.Sprintf("%s does not ask the phone. To turn it on, set services.flux.approve.services in NixOS.", s)
+	}
+	return fmt.Sprintf("%s does not ask the phone. To turn it on, run: sudo flux-cli approve enable %s", s, s)
+}
+
+// approveDoctor prints the polkit-1 line of flux-cli approve status when
+// polkit-1 cannot ask the phone of an enrolled user. A polkit-1 that runs
+// the helper but cannot ask is a problem. Without the helper in its PAM
+// file, the line is a note.
+func approveDoctor(w io.Writer, enrolled, uses bool, unsupported error, check func(ok bool, pass, fix string)) {
+	if !enrolled || unsupported == nil {
+		return
+	}
+	line := serviceLine("polkit-1", uses, unsupported, nixBuild())
+	if uses {
+		check(false, "", line)
+		return
+	}
+	fmt.Fprintln(w, "-", line)
 }
 
 func approveEnroll(device string) error {
