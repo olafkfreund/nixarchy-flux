@@ -1527,6 +1527,47 @@ func TestResumePreservesEmptyFileCreatedBeforeRename(t *testing.T) {
 	}
 }
 
+func TestResumeRetryDetachesPublishedHardLink(t *testing.T) {
+	r := newRx(t)
+	f := mkfile(1, 2000)
+	offer := f.msg("offer", 0)
+	dest := filepath.Join(r.downloads, f.name)
+	if err := os.MkdirAll(r.folder(f), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.partial(f), f.data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(r.partial(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat := st.Sys().(*syscall.Stat_t)
+	rec := incomingRecord{Name: f.name, Size: offer.Size, Hash: offer.Hash, Device: r.peer.ID,
+		Candidate: dest, CandidateDev: uint64(stat.Dev), CandidateIno: stat.Ino}
+	if err := saveJSON(filepath.Join(r.folder(f), "state.json"), rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(r.partial(f), dest); err != nil {
+		t.Fatal(err)
+	}
+	modified := bytes.Repeat([]byte("x"), len(f.data))
+	if err := os.WriteFile(dest, modified, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rep := r.offer(f); rep.Action != "offset" || rep.Offset != 0 {
+		t.Fatalf("retry after the download changed: %+v", rep)
+	}
+	r.expect2(r.chunk(f, 0, int64(len(f.data))), "done")
+	if got, err := os.ReadFile(dest); err != nil || !bytes.Equal(got, modified) {
+		t.Fatalf("retry changed the original download: %d bytes, %v", len(got), err)
+	}
+	final, _ := r.record(f)
+	if got, err := os.ReadFile(final.Path); err != nil || !bytes.Equal(got, f.data) || filepath.Base(final.Path) != "f1 (2).bin" {
+		t.Fatalf("published file %q: %d bytes, %v", final.Path, len(got), err)
+	}
+}
+
 // A link drop after the publish point leaves the published receive done.
 func TestResumeDoneSurvivesLateLinkDrop(t *testing.T) {
 	t.Cleanup(func() { renameFile = renameNoReplace })

@@ -62,6 +62,24 @@ func (r *incomingRecord) clearCandidate() {
 	r.Candidate, r.CandidateDev, r.CandidateIno = "", 0, 0
 }
 
+func (r *incomingRecord) abandonCandidate(meta, part string) error {
+	st, err := os.Lstat(part)
+	if err == nil && st.Mode().IsRegular() {
+		sys := st.Sys().(*syscall.Stat_t)
+		// The hard-link fallback can leave the private partial linked to a
+		// download. Detach it before another attempt can change its contents.
+		if uint64(sys.Dev) == r.CandidateDev && sys.Ino == r.CandidateIno && sys.Nlink > 1 {
+			if err := os.Remove(part); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	r.clearCandidate()
+	return saveJSON(meta, *r)
+}
+
 // maxPartials is the number of unfinished transfers that 1 device can have
 // at the same time. maxRecords is the number of records of 1 device.
 const (
@@ -578,8 +596,7 @@ func (r transportReader) Read(b []byte) (int, error) {
 func recoverPublication(ctx context.Context, r *incomingRecord, meta, part string) error {
 	st, err := os.Lstat(r.Candidate)
 	if errors.Is(err, os.ErrNotExist) || err == nil && !r.matchesCandidate(st) {
-		r.clearCandidate()
-		return saveJSON(meta, *r)
+		return r.abandonCandidate(meta, part)
 	}
 	if err != nil {
 		return err
@@ -602,8 +619,7 @@ func recoverPublication(ctx context.Context, r *incomingRecord, meta, part strin
 		return err
 	}
 	if n != r.Size || hex.EncodeToString(h.Sum(nil)) != r.Hash {
-		r.clearCandidate()
-		return saveJSON(meta, *r)
+		return r.abandonCandidate(meta, part)
 	}
 	after, err := os.Lstat(r.Candidate)
 	if err != nil {
