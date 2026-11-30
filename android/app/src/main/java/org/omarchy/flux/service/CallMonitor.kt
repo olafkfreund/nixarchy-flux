@@ -17,7 +17,6 @@ import org.omarchy.flux.core.CallEvent
 import org.omarchy.flux.core.CallPackets
 import org.omarchy.flux.core.FluxCore
 import org.omarchy.flux.core.LineState
-import org.omarchy.flux.protocol.Types
 
 private const val TAG = "FluxCalls"
 
@@ -111,12 +110,7 @@ class CallMonitor(private val context: Context) {
     }
 
     private fun send(e: CallEvent) {
-        val n = e.number
-        FluxCore.io.execute {
-            Android.startHandsFree(context)   // (a no-op once bound: covers BLUETOOTH_CONNECT granted after start)
-            val packet = CallPackets.packet(e, n, n?.let { Android.contactName(context, it) }, Android.handsFreeNames(context))
-            FluxCore.connectedPaired().filter { Types.TELEPHONY in it.identity.incoming }.forEach { it.send(packet) }
-        }
+        CallPackets.report(context.applicationContext, e, FluxCore::connectedPaired)
     }
 
     private fun granted(permission: String) =

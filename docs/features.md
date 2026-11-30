@@ -507,7 +507,9 @@ Without those optional details, the notification shows **Unknown caller**.
 The daemon pauses desktop players that are active when the call starts.
 When the call ends, it resumes those players.
 A player that you manually resume during the call keeps its state.
-A missed call produces a notification.
+A missed call produces a notification. When several phones have active calls, Flux waits until the last one ends before resuming media.
+Use **Answer** or **Reject** in the Flux window for an incoming call on a compatible Android phone with call action permission.
+Check the current call on the phone or in Flux after sending a request. Handle call waiting on the phone itself.
 When the phone disconnects during a call, the call notification closes.
 The paused players then stay paused, and the end of a later call does not resume them.
 

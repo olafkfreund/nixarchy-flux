@@ -29,6 +29,18 @@ Put the device flag before the command, or right after the command name.
 The text after the first argument of a command stays as you typed it.
 For example, `flux-cli commands add Sync rsync -a -d src dst` keeps `-d src` in the command.
 
+## Android calls
+
+```sh
+flux-cli call
+flux-cli --device "Pixel 8" call answer CALL_ID
+flux-cli --device "Pixel 8" call reject CALL_ID
+```
+
+Use the ID of the current incoming call. `flux-cli call --json` returns the active call keyed by paired device ID, with `null` where there is none.
+Enable **Call alerts** and grant call action permission on the phone. The phone handles waiting calls directly.
+A successful action request returns `{"sent":true}` in JSON mode. Check `flux-cli call` or watch for the next device state to see what happened on the phone.
+
 ## Service and window
 
 ```sh

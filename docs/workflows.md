@@ -34,6 +34,10 @@ The existing iOS share-sheet queue remains separate.
 The send command confirms that Flux queued the files.
 To check completion, run `flux-cli transfers`.
 
+If Flux cannot verify a queued file or its destination, it keeps the job in its private outbox for recovery. Check the service log for `outbox record … quarantined`.
+In `${XDG_DATA_HOME:-$HOME/.local/share}/flux/outbox`, the `ID.json.quarantined` record has the saved filename when the record is readable. The file bytes are in `ID.data`.
+To resend a recovered file, copy the payload to a new file with the desired name, verify its contents, and queue that copy for the intended paired device.
+
 ## Folder transfers
 
 Drop a folder on the Files page, or pass its path to the CLI:

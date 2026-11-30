@@ -162,6 +162,10 @@ Item {
 
   function toast(text) { toastBox.show(text) }
 
+  function localFilePaths(urls) {
+    return Array.from(urls, url => Fmt.urlToPath(url)).filter(Boolean)
+  }
+
   // Calls a fluxd method. cb receives the result. An error goes to onError
   // when the caller gives it. Otherwise the error becomes a toast.
   function call(method, params, cb, onError) {
@@ -990,6 +994,45 @@ Item {
   // The first connected phone with a newer Android app in the release.
   property var laterApp: ({})
   readonly property var appUpdateDevice: paired.find(d => d.online && d.appUpdate && !laterApp[d.id + " " + d.appUpdate]) || null
+  readonly property var ringingDevice: root.daemonUp ? paired.find(d => d.online && d.call && d.call.state === "ringing") || null : null
+  readonly property string ringingKey: ringingDevice ? ringingDevice.id + "/" + (ringingDevice.call.id || "") : ""
+  readonly property bool callControllable: !!ringingDevice && !!ringingDevice.call.id && !ringingDevice.call.waiting
+    && ringingDevice.call.actionsAllowed !== false
+    && Array.isArray(ringingDevice.plugins) && ringingDevice.plugins.includes("telephony.action")
+  property var pendingCall: null
+  onRingingKeyChanged: {
+    if (!pendingCall) return
+    var phone = paired.find(d => d.id === pendingCall.device)
+    if (daemonUp && phone && phone.online) {
+      if (phone.call && phone.call.id === pendingCall.id && phone.call.state === "talking")
+        toast("Call active on " + Fmt.showControls(phone.name))
+      else if (phone.lastCall && phone.lastCall.id === pendingCall.id)
+        toast("Call ended on " + Fmt.showControls(phone.name))
+    }
+    pendingCall = null
+  }
+
+  Timer {
+    id: callWait
+    interval: 5000
+    onTriggered: {
+      if (root.pendingCall) root.toast("The phone has not confirmed the request.")
+      root.pendingCall = null
+    }
+  }
+
+  function actOnCall(action) {
+    if (!callControllable || pendingCall) return
+    var request = { device: ringingDevice.id, id: ringingDevice.call.id, action: action }
+    pendingCall = request
+    callWait.restart()
+    call("call.action", request, null, function (err) {
+      if (root.pendingCall !== request) return
+      root.pendingCall = null
+      root.toast(err.message || err.code || "Call request failed")
+    })
+  }
+
   Column {
     anchors.bottom: parent.bottom
     anchors.right: parent.right
@@ -997,6 +1040,26 @@ Item {
     width: Math.min(360, root.width - 32)
     spacing: 10
     z: 9
+    NoticeBar {
+      objectName: "incomingCall"
+      width: parent.width
+      visible: root.daemonUp && !!root.ringingDevice
+      title: root.ringingDevice ? "Incoming call on " + Fmt.showControls(root.ringingDevice.name) : ""
+      message: {
+        var device = root.ringingDevice
+        if (!device) return ""
+        var caller = Fmt.showControls(device.call.caller || device.call.number || "Unknown caller")
+        if (root.pendingCall) return caller + "\nWaiting for the phone…"
+        if (device.call.waiting) return caller + "\nUse the phone to handle a waiting call."
+        if (device.call.actionsAllowed === false) return caller + "\nAllow Flux to answer calls in Android settings."
+        if (!root.callControllable) return caller + "\nUse the phone to answer or reject."
+        return caller
+      }
+      action: root.callControllable && !root.pendingCall ? "Answer" : ""
+      secondary: root.callControllable && !root.pendingCall ? "Reject" : ""
+      onActivated: root.actOnCall("answer")
+      onSecondaryActivated: root.actOnCall("reject")
+    }
     NoticeBar {
       width: parent.width
       visible: root.daemonUp && !!root.update.available && root.update.latest !== root.laterVersion && !root.appReplaced

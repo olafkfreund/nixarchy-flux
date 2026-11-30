@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 
 // The Flux window. It loads the shared views from fluxQmlBase, so the
 // same views run from the resources or, with FLUX_QML_DIR, from disk.
@@ -17,6 +18,32 @@ Window {
   // showPage selects a screen by its key, for example "files".
   function showPage(page) {
     if (view.item && page) view.item.showPage(String(page))
+  }
+
+  Connections {
+    target: fluxBackend
+    function onPickFilesFallback(title, callback) {
+      if (picker.callback !== null) {
+        if (typeof callback === "function") callback([])
+        return
+      }
+      picker.callback = callback
+      picker.title = title
+      picker.open()
+    }
+  }
+
+  FileDialog {
+    id: picker
+    fileMode: FileDialog.OpenFiles
+    property var callback: null
+    function finish(paths) {
+      var done = callback
+      callback = null
+      if (typeof done === "function") done(paths)
+    }
+    onAccepted: finish(view.item.localFilePaths(selectedFiles))
+    onRejected: finish([])
   }
 
   Loader {

@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,8 +15,15 @@ import (
 func fakeWtype(t *testing.T) func() ([]string, string) {
 	t.Helper()
 	dir := t.TempDir()
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(cat, filepath.Join(dir, "cat")); err != nil {
+		t.Fatal(err)
+	}
 	args, stdin := filepath.Join(dir, "args"), filepath.Join(dir, "stdin")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + args + "\n/usr/bin/cat > " + stdin + "\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + args + "\ncat > " + stdin + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "wtype"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

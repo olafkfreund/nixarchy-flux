@@ -76,6 +76,11 @@ object Plugins {
         sendBattery(core, d)
         DndSync.onConnected(core, d)
         HerdrSync.onConnected(d)
+        if (Types.TELEPHONY in d.identity.incoming && core.settings.callAlerts) {
+            main.post {
+                core.callTracker.currentEvent()?.let { CallPackets.report(core.app, it) { listOf(d) } }
+            }
+        }
         // New images that no computer took yet go out now.
         CaptureWatch.poke()
         sendPending(core, d)

@@ -42,7 +42,7 @@ public:
     // {code, message} or null. Without cb, an error becomes a toast.
     Q_INVOKABLE void call(const QString &method, const QJSValue &params = QJSValue(),
                           const QJSValue &cb = QJSValue());
-    // pickFiles opens the Omarchy file chooser. cb receives an array of
+    // pickFiles opens the desktop file chooser. cb receives an array of
     // absolute paths, which is empty when the user cancels.
     Q_INVOKABLE void pickFiles(const QString &title, const QJSValue &cb);
     // startDaemon starts the fluxd user service. cb receives (ok, message).
@@ -67,6 +67,7 @@ signals:
     void connectedChanged();
     void attemptedChanged();
     void stateChanged();
+    void pickFilesFallback(const QString &title, const QJSValue &callback);
     void toast(const QString &text);
 
 private:

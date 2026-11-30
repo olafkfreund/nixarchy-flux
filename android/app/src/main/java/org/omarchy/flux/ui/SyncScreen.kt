@@ -187,7 +187,7 @@ fun SyncScreen(state: UiState, onBack: () -> Unit) {
             FluxCore.setSyncClipboard(!state.syncClipboard)
         })
         add(
-            SyncItem(CALLS, Ic.call, "Call alerts", "Shows a call to this phone on the computers.", state.callAlerts && state.callAccess) {
+            SyncItem(CALLS, Ic.call, "Call alerts", "Shows incoming calls on paired computers. Allow call control to answer or reject there.", state.callAlerts && state.callAccess) {
                 val extra = buildList {
                     add(Manifest.permission.ANSWER_PHONE_CALLS)
                     if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)

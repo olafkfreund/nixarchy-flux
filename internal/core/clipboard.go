@@ -588,15 +588,24 @@ func (d *Daemon) sendConnectClipboard(l *lan.Link) {
 	_ = l.Send(proto.New(proto.TypeClipboardConnect, map[string]any{"content": text, "timestamp": ts}))
 }
 
-// setClipboard puts text from a device on the local clipboard. 1 worker
-// runs wl-copy, and only the newest waiting text runs, so a burst of
-// copies ends with the newest text on the clipboard. With needAuto, the
-// text is a clipboard sync, which also needs auto_clipboard when the
-// worker runs it. The device must still be paired.
-func (d *Daemon) setClipboard(dev *Device, text string, needAuto bool) {
-	d.runContent(&d.content.clipQ, 0, func() {
+type clipboardTextKind uint8
+
+const (
+	clipboardAuto clipboardTextKind = iota
+	clipboardManual
+	clipboardShare
+)
+
+// setClipboard puts the newest waiting text on the clipboard. The device
+// must still be paired and eligible when the worker runs.
+func (d *Daemon) setClipboard(dev *Device, text string, kind clipboardTextKind) {
+	allowedLocked := func() bool {
+		return dev.Paired && (kind == clipboardShare ||
+			d.permittedLocked(dev.ID, "clipboard") && (kind == clipboardManual || d.cfg.AutoClipboard))
+	}
+	d.runContentIf(&d.content.clipQ, 0, allowedLocked, func() {
 		d.mu.Lock()
-		ok := dev.Paired && (!needAuto || (d.cfg.AutoClipboard && d.permittedLocked(dev.ID, "clipboard")))
+		ok := allowedLocked()
 		d.mu.Unlock()
 		if !ok {
 			return
@@ -665,7 +674,11 @@ func (d *Daemon) handleClipboard(dev *Device, p *proto.Packet) {
 	if auto && !stale {
 		// Run the desktop call outside the read loop of the link, so a slow
 		// clipboard tool cannot block the next packets from the phone.
-		d.setClipboard(dev, body.Content, !manual)
+		kind := clipboardAuto
+		if manual {
+			kind = clipboardManual
+		}
+		d.setClipboard(dev, body.Content, kind)
 	}
 	if manual {
 		d.notifyAsync(desktop.Notification{AppName: "Flux", Title: "Clipboard from " + name, Body: previewText(body.Content, maxSharePreview)})
@@ -750,9 +763,10 @@ func (d *Daemon) receiveClipImage(dev *Device, f *clipFetch, data []byte, manual
 	if err := d.addClipImageIf(ClipEntry{Dir: "in", Device: dev.ID, DeviceName: name, Time: time.Now().Unix()}, data, mime, current); err != nil {
 		d.logf("save clipboard image: %v", err)
 	}
-	d.runContentIf(&d.content.clipQ, 0, current, func() {
+	allowedLocked := func() bool { return current() && (d.cfg.AutoClipboard || manual) }
+	d.runContentIf(&d.content.clipQ, 0, allowedLocked, func() {
 		d.mu.Lock()
-		ok := dev.Paired && (d.cfg.AutoClipboard || manual) && !f.stale
+		ok := allowedLocked()
 		d.mu.Unlock()
 		if !ok {
 			return

@@ -260,11 +260,11 @@ func TestRestoreCrashedMute(t *testing.T) {
 func fakePwRecord(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
-	script := "#!/bin/sh\nwhile :; do /usr/bin/head -c 3840 /dev/zero || exit 0; /usr/bin/sleep 0.02; done\n"
+	script := "#!/bin/sh\nwhile :; do head -c 3840 /dev/zero || exit 0; sleep 0.02; done\n"
 	if err := os.WriteFile(filepath.Join(dir, "pw-record"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir)
+	setFixturePath(t, dir, "head", "sleep")
 }
 
 func speakerPacket(port int, mute bool) *proto.Packet {

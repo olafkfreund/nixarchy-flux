@@ -17,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Request is one call from a client.
@@ -65,8 +67,7 @@ const maxSocketPath = 107
 
 // Listen makes the socket of fluxd. The folder of the socket must be a
 // folder of this user that no other user can write to, as OwnDir checks.
-// Listen fails when another fluxd answers on the socket, so fluxd can call
-// it before it starts the network.
+// The listener holds an exclusive lock until the socket is removed.
 func Listen(path string) (net.Listener, error) {
 	if len(path) > maxSocketPath {
 		return nil, fmt.Errorf("the socket path has %d bytes, and the limit is %d: %s", len(path), maxSocketPath, path)
@@ -74,28 +75,79 @@ func Listen(path string) (net.Listener, error) {
 	if _, err := OwnDir(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
-	if c, err := net.DialTimeout("unix", path, 500*time.Millisecond); err == nil {
-		c.Close()
-		return nil, fmt.Errorf("fluxd already runs on %s", path)
+	// Never unlink the lock file. Another starter may already have it open.
+	lockPath := path + ".lock"
+	fd, err := unix.Open(lockPath, unix.O_CREAT|unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	lock := os.NewFile(uintptr(fd), lockPath)
+	var ln net.Listener
+	defer func() {
+		if ln == nil {
+			lock.Close()
+		}
+	}()
+	st, err := lock.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", lockPath)
+	}
+	if err := checkOwner(lockPath, st, os.Getuid()); err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, fmt.Errorf("fluxd already runs on %s", path)
+		}
+		return nil, err
 	}
 	// A socket that nobody answers on is left from a fluxd that stopped.
 	if st, err := os.Lstat(path); err == nil {
 		if st.Mode().Type() != fs.ModeSocket {
 			return nil, fmt.Errorf("%s exists and is not a socket", path)
 		}
-		if err := os.Remove(path); err != nil {
+		c, err := net.DialTimeout("unix", path, 500*time.Millisecond)
+		if err == nil {
+			c.Close()
+			return nil, fmt.Errorf("fluxd already runs on %s", path)
+		}
+		if !errors.Is(err, unix.ECONNREFUSED) && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
 	}
-	ln, err := net.Listen("unix", path)
+	socket, err := net.Listen("unix", path)
 	if err != nil {
 		return nil, err
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
-		ln.Close()
+		socket.Close()
 		return nil, err
 	}
+	ln = &lockedListener{Listener: socket, lock: lock}
 	return ln, nil
+}
+
+type lockedListener struct {
+	net.Listener
+	lock *os.File
+	once sync.Once
+	err  error
+}
+
+func (l *lockedListener) Close() error {
+	l.once.Do(func() {
+		l.err = l.Listener.Close()
+		l.lock.Close()
+	})
+	return l.err
 }
 
 // Serve answers the clients on ln until ctx ends. Then it closes ln, which

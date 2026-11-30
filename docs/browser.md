@@ -24,14 +24,14 @@ The extension needs two halves: the native messaging host, which the browser sta
    `flux-cli setup` does not write host manifests unless you pass `--browser`.
    `flux-cli setup --browser` runs `flux-cli browser install` as part of setup.
 
-2. Load the extension, unpacked, in each browser you want it in.
+2. Install the extension in each browser you want it in.
 
    | Browser | Where |
    | --- | --- |
    | Chromium, Chrome, Brave, Edge, Vivaldi, Opera | The extensions page, then **Developer mode**, then **Load unpacked** |
-   | Firefox, Zen | `about:debugging#/runtime/this-firefox`, then **Load Temporary Add-on**, then `manifest.json` in the `browser-extension-firefox` folder |
+   | Firefox 142 or later, Zen | To keep the add-on after a restart, open `about:addons` and use **Install Add-on From File** with a Mozilla-signed Flux XPI. To test an unsigned build, open `about:debugging#/runtime/this-firefox` and choose **Load Temporary Add-on**. |
 
-   Chromium browsers load the `browser-extension` folder, and Firefox and Zen load the `browser-extension-firefox` folder next to it.
+   Chromium browsers load the `browser-extension` folder. For temporary loading in Firefox and Zen, choose `manifest.json` inside the `browser-extension-firefox` folder next to it.
    Firefox reads `manifest.json` from the folder of the file that you pick, so each folder has its own `manifest.json`.
    Loading the Chromium folder in Firefox fails with *background.service_worker is currently disabled*, because a Gecko browser reads the background as a list of scripts.
    If picking a file inside the folder is awkward, `make browser` also builds `browser/dist/flux-firefox.zip`, the same add-on as one archive, which loads the same way.
@@ -74,7 +74,7 @@ The host manifests go, and nothing else does.
 
 ## How it works
 
-The extension is a plain WebExtension with no background page beyond a service worker, and it declares four permissions: `activeTab`, `contextMenus`, `nativeMessaging`, and `storage`.
+The extension uses `activeTab`, `contextMenus`, `nativeMessaging`, and `storage`. Firefox declares browsing activity and website content because the extension sends the tab URL or the link you choose through the native host to your paired device. The extension sends those URLs only when you choose **Send**. It has no telemetry or server upload.
 
 It never opens a socket of its own.
 Each message goes to the native host `org.omarchy.flux`, which is the `flux-native` binary that Flux installs next to the CLI.
@@ -118,3 +118,9 @@ The Arch package does not use them: it installs the extension unpacked, as descr
 
 Firefox and Zen get a different manifest, because they need an add-on ID and a list of background scripts instead of a service worker.
 Both manifests come from the same files, so a change to the extension needs only one edit.
+
+## Sign for permanent Firefox installation
+
+Build with `VERSION=vMAJOR.MINOR.PATCH make browser` and submit `browser/dist/flux-firefox.zip` for unlisted signing in the Mozilla Add-on Developer Hub. The submitting account must control the fixed add-on ID `flux@omarchy.org` so the installed add-on can reach the existing native host. Download the signed XPI and install it in a clean Firefox profile. Restart the browser and verify **Send this link** still reaches the chosen device.
+
+Distribute the signed XPI after the clean-profile check. The unsigned ZIP is for temporary installation and Mozilla submission. See [Mozilla's signing and distribution guide](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/).

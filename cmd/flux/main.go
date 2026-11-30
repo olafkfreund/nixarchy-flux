@@ -69,6 +69,7 @@ Commands:
   sms refresh            Ask the phone for the message threads again
   text TEXT...           Send text to the phone
   dnd [on|off]           Show Do Not Disturb on the phone, or set it
+  call [answer|reject ID]  Show active calls, or request a call action
   settings [KEY [VALUE]] Show the Flux settings, one setting, or set one
   notifications          List the phone notifications
   notifications dismiss ID        Dismiss one phone notification
@@ -208,6 +209,8 @@ func main() {
 		default:
 			err = notifications(device)
 		}
+	case "call":
+		err = callCommand(device, args)
 	case "dnd":
 		err = dndCommand(device, args)
 	case "text":

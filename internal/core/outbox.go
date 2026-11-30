@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,18 +33,25 @@ type outboxJob struct {
 	Time       int64  `json:"time"`
 	Attempts   int    `json:"attempts"`
 	Next       int64  `json:"next"`
+	Peer       string `json:"peer,omitempty"`
 }
 
 type outbox struct {
-	mu        sync.Mutex
-	dir       string
-	jobs      map[string]outboxJob
-	preparing int
+	mu          sync.Mutex
+	dir         string
+	jobs        map[string]outboxJob
+	quarantined map[string]outboxJob
+	preparing   int
 }
 
+const quarantineSuffix = ".quarantined"
+
 func (d *Daemon) loadOutbox() error {
-	o := &outbox{dir: filepath.Join(config.DataDir(), "outbox"), jobs: map[string]outboxJob{}}
+	o := &outbox{dir: filepath.Join(config.DataDir(), "outbox"), jobs: map[string]outboxJob{}, quarantined: map[string]outboxJob{}}
 	if err := os.MkdirAll(o.dir, 0o700); err != nil {
+		return err
+	}
+	if err := syncDir(config.DataDir()); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(o.dir)
@@ -51,29 +59,90 @@ func (d *Daemon) loadOutbox() error {
 		return err
 	}
 	for _, e := range entries {
-		if filepath.Ext(e.Name()) != ".json" {
+		name, quarantined := strings.CutSuffix(e.Name(), quarantineSuffix)
+		id, record := strings.CutSuffix(name, ".json")
+		if !record || !transferID.MatchString(id) {
 			continue
 		}
 		var j outboxJob
-		b, err := os.ReadFile(filepath.Join(o.dir, e.Name()))
-		if err != nil {
-			return err
+		path := filepath.Join(o.dir, e.Name())
+		var b []byte
+		var readErr error
+		if e.Type().IsRegular() {
+			b, readErr = os.ReadFile(path)
 		}
-		if json.Unmarshal(b, &j) != nil || !transferID.MatchString(j.ID) || e.Name() != j.ID+".json" {
-			return fmt.Errorf("invalid outbox record %s", e.Name())
+		identified := readErr == nil && json.Unmarshal(b, &j) == nil && j.ID == id && j.Device != ""
+		if quarantined {
+			if identified {
+				o.quarantined[id] = j
+			}
+			continue
 		}
-		if dev := d.devices[j.Device]; dev == nil || !dev.Paired {
-			os.Remove(filepath.Join(o.dir, j.ID+".data"))
-			os.Remove(filepath.Join(o.dir, e.Name()))
+		if _, err := os.Lstat(path + quarantineSuffix); !errors.Is(err, os.ErrNotExist) {
+			if err != nil {
+				return err
+			}
+			d.logf("outbox record %s conflicts with a quarantined record", id)
+			continue
+		}
+		// Older daemons added the extension after applying the wire limit.
+		if stem, archive := strings.CutSuffix(j.Name, ".zip"); archive && safeName(stem) == stem && len(j.Name) > maxNameBytes {
+			j.Name = cutName(stem, maxNameBytes-len(".zip")) + ".zip"
+		}
+		info, _ := os.Lstat(filepath.Join(o.dir, id+".data"))
+		dev := d.devices[j.Device]
+		reason := ""
+		switch {
+		case !identified || j.Size < 0 || j.Name != safeName(j.Name) || !transferHash.MatchString(j.Hash) || j.Attempts < 0:
+			reason = "invalid record"
+		case info == nil || !info.Mode().IsRegular() || info.Size() != j.Size:
+			reason = "payload missing or changed"
+		case dev == nil || !dev.Paired || j.Peer != "" && j.Peer != outboxPeer(dev):
+			reason = "destination trust is unavailable"
+		}
+		if reason != "" {
+			if err := os.Rename(path, path+quarantineSuffix); err != nil {
+				return fmt.Errorf("quarantine outbox record %s: %w", id, err)
+			}
+			if identified {
+				o.quarantined[id] = j
+			}
+			d.logf("outbox record %s quarantined: %s", id, reason)
 			continue
 		}
 		o.jobs[j.ID] = j
 		d.transfers = append(d.transfers, &Transfer{ID: j.ID, Device: j.Device, DeviceName: j.DeviceName,
 			Name: j.Name, Size: j.Size, Time: j.Time, Dir: "out", State: "waiting"})
 	}
+	if err := syncDir(o.dir); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		id, payload := strings.CutSuffix(e.Name(), ".data")
+		if !payload || !transferID.MatchString(id) || !e.Type().IsRegular() {
+			continue
+		}
+		meta := filepath.Join(o.dir, id+".json")
+		_, liveErr := os.Lstat(meta)
+		_, heldErr := os.Lstat(meta + quarantineSuffix)
+		if errors.Is(liveErr, os.ErrNotExist) && errors.Is(heldErr, os.ErrNotExist) {
+			if err := os.Remove(filepath.Join(o.dir, e.Name())); err != nil {
+				d.logf("remove orphan outbox payload %s: %v", id, err)
+			}
+		}
+	}
 	sort.Slice(d.transfers, func(i, j int) bool { return d.transfers[i].Time > d.transfers[j].Time })
 	d.outbox = o
 	return nil
+}
+
+// The pin binds new outbox jobs to the same certificate as the connection.
+func outboxPeer(dev *Device) string {
+	if dev.Cert == nil {
+		return ""
+	}
+	sum := sha256.Sum256(dev.Cert.Raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // queueFiles snapshots each source. A later source edit cannot change a queued transfer.
@@ -84,6 +153,12 @@ func (d *Daemon) queueFiles(dev *Device, paths []string) ([]*Transfer, error) {
 	}
 	if len(paths) == 0 {
 		return nil, apiErr("bad_params", "Select at least one file or folder")
+	}
+	d.mu.Lock()
+	device, deviceName, peer, paired := dev.ID, dev.Name, outboxPeer(dev), dev.Paired
+	d.mu.Unlock()
+	if !paired {
+		return nil, apiErr("not_paired", "The destination is no longer paired")
 	}
 	o.mu.Lock()
 	if len(o.jobs)+o.preparing+len(paths) > maxFileOutbox {
@@ -104,8 +179,7 @@ func (d *Daemon) queueFiles(dev *Device, paths []string) ([]*Transfer, error) {
 		}
 	}()
 	for _, source := range paths {
-		j := outboxJob{ID: config.NewID(6), Device: dev.ID, DeviceName: dev.Name, Name: safeName(filepath.Base(filepath.Clean(source))), Time: time.Now().Unix()}
-		jobs = append(jobs, j)
+		j := outboxJob{ID: config.NewID(6), Device: device, DeviceName: deviceName, Peer: peer, Name: safeName(filepath.Base(filepath.Clean(source))), Time: time.Now().Unix()}
 		dest := filepath.Join(o.dir, j.ID+".data")
 		info, err := os.Lstat(source)
 		if err != nil {
@@ -118,10 +192,11 @@ func (d *Daemon) queueFiles(dev *Device, paths []string) ([]*Transfer, error) {
 		if err != nil {
 			return nil, err
 		}
+		jobs = append(jobs, j)
 		hash := sha256.New()
 		w := io.MultiWriter(f, hash)
 		if info.IsDir() {
-			j.Name += ".zip"
+			j.Name = cutName(j.Name, maxNameBytes-len(".zip")) + ".zip"
 			err = zipFolder(d.ctx, source, w)
 		} else {
 			var src *os.File
@@ -155,7 +230,7 @@ func (d *Daemon) queueFiles(dev *Device, paths []string) ([]*Transfer, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	d.mu.Lock()
-	if !dev.Paired {
+	if !dev.Paired || outboxPeer(dev) != peer {
 		d.mu.Unlock()
 		return nil, apiErr("not_paired", "The destination is no longer paired")
 	}
@@ -177,9 +252,11 @@ func (d *Daemon) clearDeviceOutbox(device string) {
 	}
 	d.outbox.mu.Lock()
 	var ids []string
-	for id, j := range d.outbox.jobs {
-		if j.Device == device {
-			ids = append(ids, id)
+	for _, jobs := range []map[string]outboxJob{d.outbox.jobs, d.outbox.quarantined} {
+		for id, j := range jobs {
+			if j.Device == device {
+				ids = append(ids, id)
+			}
 		}
 	}
 	d.outbox.mu.Unlock()
@@ -281,7 +358,7 @@ func (d *Daemon) sendOutbox(parent context.Context, j outboxJob) {
 			break
 		}
 	}
-	if !exists || t == nil || t.State == "canceled" || dev == nil || !dev.Paired || dev.link == nil {
+	if !exists || t == nil || t.State == "canceled" || dev == nil || !dev.Paired || dev.link == nil || j.Peer != "" && j.Peer != outboxPeer(dev) {
 		d.mu.Unlock()
 		o.mu.Unlock()
 		return
@@ -341,13 +418,17 @@ func (d *Daemon) cancelOutbox(id string) (bool, error) {
 	o := d.outbox
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if _, ok := o.jobs[id]; !ok {
+	jobs, suffix := o.jobs, ""
+	if _, ok := jobs[id]; !ok {
+		jobs, suffix = o.quarantined, quarantineSuffix
+	}
+	if _, ok := jobs[id]; !ok {
 		return false, nil
 	}
-	if err := os.Remove(filepath.Join(o.dir, id+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Remove(filepath.Join(o.dir, id+".json"+suffix)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return true, err
 	}
-	delete(o.jobs, id)
+	delete(jobs, id)
 	d.mu.Lock()
 	for _, t := range d.transfers {
 		if t.ID == id {

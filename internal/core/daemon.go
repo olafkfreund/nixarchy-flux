@@ -90,6 +90,7 @@ type Daemon struct {
 	// callPlayers are the players that a call pauses. It is the desktop
 	// media when media control works, else nil.
 	callPlayers callMedia
+	callPause   callPause
 	calls       map[string]*callState
 
 	// dnd is the Do Not Disturb of the desktop, or nil when the desktop has
@@ -399,7 +400,7 @@ func New(ctx context.Context, logger *log.Logger, opts Options) (*Daemon, error)
 	}
 	d.resumeDir = filepath.Join(config.DataDir(), "incoming")
 	pruneIncoming(d.resumeDir, time.Now().Add(-7*24*time.Hour), "", nil)
-	removeAllParts(d.cfg.DownloadPath())
+	removeStaleParts(d.cfg.DownloadPath(), time.Now())
 	d.snippetsDir = filepath.Join(config.DataDir(), "snippets")
 	if err := d.loadSnippets(); err != nil {
 		return nil, err

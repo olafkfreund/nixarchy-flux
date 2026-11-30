@@ -55,6 +55,18 @@ Card {
         font.pixelSize: 12
         wrapMode: Text.Wrap
       }
+      Txt {
+        visible: !!root.dev && (root.dev.app === "android" || root.dev.app === "android-debug")
+        width: parent.width
+        text: {
+          if (!root.dev || !root.dev.online) return "Call controls: device offline."
+          if ((root.dev.plugins || []).includes("telephony.action")) return "Call controls: requires Call alerts and Android call permission."
+          return "Call controls: update Flux for Android."
+        }
+        color: Theme.dim
+        font.pixelSize: 12
+        wrapMode: Text.Wrap
+      }
     }
 
     GridLayout {
@@ -79,6 +91,7 @@ Card {
             && (modelData.key !== "herdrTerminals" || root.settings.herdrControl === true)
           readonly property string note: {
             if (!globalOn) return "Off on this computer."
+            if (root.rules[modelData.key] === false) return "Off for this device."
             if (needsAgents && root.rules.herdr === false) return "Needs Agent output."
             if (modelData.key === "herdrTerminals" && root.rules.herdrControl === false) return "Needs Agent control."
             if (modelData.key === "motionCues" && root.motionHere) return root.motion.active ? "Showing the motion of this device." : "Waiting for the motion of this device."

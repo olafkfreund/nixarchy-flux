@@ -217,7 +217,7 @@ Without `device`, a method uses the only connected paired device.
 | `ring` | `device` |
 | `ping` | `device`, and an optional `message` |
 | `dnd.set` | `device`, and `on` (`true` or `false`). It sets Do Not Disturb on that phone only and returns `{"sent":true}`. The phone's next `dnd` report shows the result. Errors: `bad_params` without `on`, `not_supported` when the device lacks `dnd` in `plugins`, `offline` without a link. |
-| `call.action` | `device`, `id` from the current `call`, and `action` (`answer` or `reject`). Sends `flux.telephony.action` only for a paired, online, ringing, non-waiting call with a matching non-empty id and the `telephony.action` capability. Returns `{"sent":true}` when sent; the next call report shows the result. |
+| `call.action` | `device`, `id` from the current `call`, and `action` (`answer` or `reject`). Requires a paired, online, ringing, non-waiting call with a matching ID and the `telephony.action` capability. A call with `actionsAllowed: false` lacks Android call permission. Older phones omit the field. Returns `{"sent":true}` when sent. The next call report shows the result. |
 | `clipboard.send` | `device`, and `text`. Without `text`, the clipboard of the computer. |
 | `clipboard.copy` | `id` of an entry, or `text`, or `path` of an image in the history |
 | `clipboard.pause` | None. `owner` or `expires`, even `null` or `0`, returns `bad_params`: use `clipboard.pauseOwned`. |

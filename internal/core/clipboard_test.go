@@ -340,6 +340,63 @@ func TestClipboardWorkerChecksSwitch(t *testing.T) {
 	}
 }
 
+func TestClipboardWorkerChecksDevicePolicy(t *testing.T) {
+	for _, kind := range []string{"text", "connect", "manual text", "image", "manual image", "shared text"} {
+		t.Run(kind, func(t *testing.T) {
+			d, clip := clipDaemon(t, true)
+			dev := &Device{ID: "phone", Name: "Pixel 8", Paired: true}
+			started, release := make(chan struct{}), make(chan struct{})
+			d.runContent(&d.content.clipQ, 0, func() {
+				close(started)
+				<-release
+			})
+			<-started
+			switch kind {
+			case "text", "manual text":
+				d.handleClipboard(dev, proto.New(proto.TypeClipboard, map[string]any{"content": "queued", "manual": kind == "manual text"}))
+			case "connect":
+				d.handleClipboard(dev, proto.New(proto.TypeClipboardConnect, map[string]any{"content": "queued", "timestamp": time.Now().UnixMilli()}))
+			case "image", "manual image":
+				d.receiveClipImage(dev, &clipFetch{}, testPNG(1), kind == "manual image")
+			case "shared text":
+				d.handleShare(dev, nil, proto.New(proto.TypeShare, map[string]any{"text": "queued"}))
+			}
+			d.mu.Lock()
+			waiting := len(d.content.clipQ.jobs)
+			d.cfg.Devices = map[string]map[string]bool{dev.ID: {"clipboard": false}}
+			d.mu.Unlock()
+			close(release)
+			waitIdle(t, d, &d.content.clipQ)
+			if waiting != 1 {
+				t.Fatalf("queued %d clipboard writes, want 1", waiting)
+			}
+			want := ""
+			if kind == "shared text" {
+				want = "queued"
+			}
+			if clip.text != want || clip.image != nil {
+				t.Fatalf("clipboard has text %q, image %q, want text %q and no image", clip.text, clip.image, want)
+			}
+		})
+	}
+}
+
+func TestDisabledClipboardImageKeepsQueuedShare(t *testing.T) {
+	d, _ := clipDaemon(t, false)
+	slow := &slowClipboard{release: make(chan struct{}), started: make(chan struct{})}
+	d.clip = slow
+	dev := &Device{ID: "phone", Paired: true}
+	d.handleShare(dev, nil, proto.New(proto.TypeShare, map[string]any{"text": "running"}))
+	<-slow.started
+	d.handleShare(dev, nil, proto.New(proto.TypeShare, map[string]any{"text": "queued"}))
+	d.receiveClipImage(dev, &clipFetch{}, testPNG(1), false)
+	close(slow.release)
+	waitIdle(t, d, &d.content.clipQ)
+	if slow.text != "queued" || slow.image != nil {
+		t.Fatalf("clipboard has text %q and image %q, want the queued text", slow.text, slow.image)
+	}
+}
+
 func TestClipHistoryTextLimit(t *testing.T) {
 	d, _ := clipDaemon(t, true)
 	for i := range 40 {

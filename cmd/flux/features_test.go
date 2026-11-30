@@ -17,7 +17,8 @@ func newPhoneHandler() *recordHandler {
 			},
 			"devices": []any{
 				map[string]any{"id": "p1", "name": "Phone", "paired": true, "online": true,
-					"dnd": map[string]any{"on": true, "by": "phone", "at": 1},
+					"dnd":  map[string]any{"on": true, "by": "phone", "at": 1},
+					"call": map[string]any{"id": "c1", "state": "ringing", "caller": "Ann"},
 					"conversations": []any{
 						map[string]any{"thread": 1, "name": "Ann", "last": "old", "time": 10},
 						map[string]any{"thread": 2, "name": "Bob", "last": "new", "time": 20},
@@ -33,6 +34,7 @@ func newPhoneHandler() *recordHandler {
 				map[string]any{"name": "Ann", "body": "yo", "time": 1700000060, "outgoing": true},
 			}},
 			"notification.dismiss": map[string]any{"m": "dismiss"},
+			"call.action":          map[string]any{"sent": true},
 		},
 	}
 }
@@ -57,6 +59,8 @@ func TestNewCommandsCalls(t *testing.T) {
 		{[]string{"sms", "thread", "12"}, `sms.thread {"device":"","thread":12}`},
 		{[]string{"dnd", "off"}, `dnd.set {"device":"","on":false}`},
 		{[]string{"dnd", "on"}, `dnd.set {"device":"","on":true}`},
+		{[]string{"call", "--device", "p1", "answer", "c1"}, `call.action {"action":"answer","device":"p1","id":"c1"}`},
+		{[]string{"call", "reject", "c1"}, `call.action {"action":"reject","device":"","id":"c1"}`},
 		{[]string{"transfers", "open", "t1"}, `transfer.open {"id":"t1"}`},
 		{[]string{"transfers", "copy", "t1"}, `transfer.copy {"id":"t1"}`},
 		{[]string{"text", "hello", "there"}, `share.text {"device":"","text":"hello there"}`},
@@ -78,6 +82,12 @@ func TestNewCommandsCalls(t *testing.T) {
 	if strings.TrimSpace(out) != `{"m":"dismiss"}` {
 		t.Errorf("dismiss JSON: %q", out)
 	}
+	if got := strings.TrimSpace(runCLI(t, "call", "--json")); got != `{"p1":{"caller":"Ann","id":"c1","state":"ringing"},"p2":null}` {
+		t.Errorf("call state JSON: %q", got)
+	}
+	if got := strings.TrimSpace(runCLI(t, "call", "reject", "c1", "--json")); got != `{"sent":true}` {
+		t.Errorf("call action JSON: %q", got)
+	}
 }
 
 func TestNewCommandsBadArgs(t *testing.T) {
@@ -90,6 +100,7 @@ func TestNewCommandsBadArgs(t *testing.T) {
 		{"settings", "clipboardLimit", "0"}, {"settings", "motionIdle", "5"},
 		{"transfers", "open"}, {"transfers", "copy"},
 		{"text"}, {"notifications", "reply", "n1"}, {"notifications", "action", "n1"}, {"notifications", "dismiss"},
+		{"call", "answer"}, {"call", "reject", ""}, {"call", "hangup", "c1"},
 		{"dnd", "maybe"},
 	} {
 		out, _, exit := cliProcess(t, append([]string{"--json"}, args...)...)

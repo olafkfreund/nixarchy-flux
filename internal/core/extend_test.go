@@ -148,10 +148,10 @@ func fakeWFRecorder(t *testing.T, dir string) string {
 	runs := filepath.Join(dir, "runs")
 	script := "#!/bin/sh\n" +
 		"echo \"$*\" >> " + runs + "\n" +
-		"/usr/bin/cat " + stream + "\n" +
-		"if [ \"$(/usr/bin/wc -l < " + runs + ")\" -lt 2 ]; then exit 0; fi\n" +
-		"trap '/usr/bin/kill $pid; exit 0' INT\n" +
-		"/usr/bin/sleep 10 >/dev/null & pid=$!\n" +
+		"cat " + stream + "\n" +
+		"if [ \"$(wc -l < " + runs + ")\" -lt 2 ]; then exit 0; fi\n" +
+		"trap 'kill $pid; exit 0' INT\n" +
+		"sleep 10 >/dev/null & pid=$!\n" +
 		"wait $pid\n"
 	if err := os.WriteFile(filepath.Join(dir, desktopCPURecorder), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestExtendedScreen(t *testing.T) {
 	// The phone asks for 2400 × 1080 and a stream of at most 1920 pixels.
 	calls := fakeExtendHyprctl(t, dir, 1920, 864)
 	runs := fakeWFRecorder(t, dir)
-	t.Setenv("PATH", dir)
+	setFixturePath(t, dir, "cat", "wc", "sleep")
 	cert, _, err := proto.LoadOrCreateCert(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
