@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,13 +23,14 @@ type callMedia interface {
 	Action(name, action string) error
 }
 
-// callPause remembers the desktop players that fluxd paused for a call.
+// callPause remembers the players that fluxd paused across overlapping calls.
 type callPause struct {
 	paused []string
+	lost   bool
 }
 
 // pause pauses every player that plays and remembers it. A player that
-// fluxd already paused for this call stays in the list once.
+// fluxd already paused during these calls stays in the list once.
 func (c *callPause) pause(m callMedia) {
 	for _, pl := range m.Players() {
 		if !pl.Playing || slices.Contains(c.paused, pl.Name) {
@@ -41,7 +43,7 @@ func (c *callPause) pause(m callMedia) {
 }
 
 // resume plays the players that pause paused. A player that plays again,
-// or that closed, stays as it is. The list is empty after the call.
+// or that closed, stays as it is. The list is emptied after the last call.
 func (c *callPause) resume(m callMedia) {
 	names := c.paused
 	c.paused = nil
@@ -56,10 +58,9 @@ func (c *callPause) resume(m callMedia) {
 	}
 }
 
-// callState is the call on 1 phone: the players that fluxd paused and the
-// desktop notification that shows the call.
+// callState is the call and desktop notification on one phone.
 type callState struct {
-	pause  callPause
+	active bool
 	notice uint32
 
 	// link is the link that reported the call. When it drops, the call
@@ -71,15 +72,35 @@ type callState struct {
 	ringing bool
 }
 
+// endCall runs on the media worker. A disconnect leaves the pause in place
+// because the phone might still have an active call.
+func (d *Daemon) endCall(c *callState, lost bool) {
+	if !c.active {
+		return
+	}
+	c.active = false
+	d.callPause.lost = d.callPause.lost || lost
+	for _, other := range d.calls {
+		if other.active {
+			return
+		}
+	}
+	if !d.callPause.lost && len(d.callPause.paused) > 0 {
+		d.callPause.resume(d.callPlayers)
+	}
+	d.callPause = callPause{}
+}
+
 // callBody is the body of a flux.telephony packet.
 type callBody struct {
-	CallID      string     `json:"callId"`
-	Waiting     bool       `json:"waiting"`
-	HandsFree   []string   `json:"handsFree"`
-	Event       string     `json:"event"`
-	PhoneNumber string     `json:"phoneNumber"`
-	ContactName string     `json:"contactName"`
-	IsCancel    flexString `json:"isCancel"`
+	CallID         string     `json:"callId"`
+	Waiting        bool       `json:"waiting"`
+	HandsFree      []string   `json:"handsFree"`
+	Event          string     `json:"event"`
+	PhoneNumber    string     `json:"phoneNumber"`
+	ContactName    string     `json:"contactName"`
+	IsCancel       flexString `json:"isCancel"`
+	ActionsAllowed *bool      `json:"actionsAllowed"`
 }
 
 // caller returns the name to show for a call: the contact name, the
@@ -95,7 +116,7 @@ func (b callBody) caller() string {
 }
 
 // handleTelephony follows the calls on a phone. While the phone rings or
-// has a call, fluxd pauses the desktop players that play. When the call
+// has a call, fluxd pauses the desktop players that play. When the last call
 // ends, it plays only those players again. A missed call gives a desktop
 // notification.
 func (d *Daemon) handleTelephony(dev *Device, p *proto.Packet) {
@@ -154,6 +175,7 @@ func (d *Daemon) callEvent(dev *Device, l *lan.Link, b callBody) {
 		}
 		dev.call.State, dev.call.Caller, dev.call.Number = "ringing", caller, b.PhoneNumber
 		dev.call.ID, dev.call.Waiting, dev.call.HandsFree = b.CallID, b.Waiting, slices.Clone(b.HandsFree)
+		dev.call.ActionsAllowed = b.ActionsAllowed
 		dev.callOK, dev.missedOK = true, false
 	case b.Event == "talking":
 		if !dev.callOK {
@@ -168,6 +190,7 @@ func (d *Daemon) callEvent(dev *Device, l *lan.Link, b callBody) {
 		// An answered call keeps the name and number it rang with.
 		dev.call.State = "talking"
 		dev.call.ID, dev.call.Waiting, dev.call.HandsFree = b.CallID, b.Waiting, slices.Clone(b.HandsFree)
+		dev.call.ActionsAllowed = b.ActionsAllowed
 		dev.callOK, dev.missedOK = true, false
 	case b.Event == "missedCall":
 		dev.lastCall = LastCallView{ID: b.CallID, End: "missed", At: stamp}
@@ -181,27 +204,28 @@ func (d *Daemon) callEvent(dev *Device, l *lan.Link, b callBody) {
 	d.mu.Unlock()
 	d.markDirty()
 	if watch {
-		go func() {
-			<-l.Done()
-			d.runMedia(func() { d.dropCall(dev, l) })
-		}()
+		d.endCall(c, true)
+		go d.watchCallLink(dev, l)
 	}
 
 	m := d.callPlayers
-	switch {
-	case b.IsCancel.bool():
-		// The call ended, or the phone stopped ringing.
+	cancel := b.IsCancel.bool()
+	if cancel || b.Event == "missedCall" {
+		d.endCall(c, false)
 		c.ringing = false
-		if m != nil {
-			c.pause.resume(m)
-		}
 		if c.notice != 0 && d.notifier != nil {
 			_ = d.notifier.Close(c.notice)
 		}
 		c.notice = 0
-	case b.Event == "ringing" || b.Event == "talking":
+	}
+	if cancel {
+		return
+	}
+	switch b.Event {
+	case "ringing", "talking":
+		c.active = true
 		if pauseMedia && m != nil {
-			c.pause.pause(m)
+			d.callPause.pause(m)
 		}
 		if b.Event == "talking" && c.notice != 0 && d.notifier != nil {
 			// The user answered, so the ringing notification closes.
@@ -220,13 +244,19 @@ func (d *Daemon) callEvent(dev *Device, l *lan.Link, b callBody) {
 				Category: "call.incoming", Urgency: 2, Timeout: -1, ReplacesID: c.notice,
 			})
 		}
-	case b.Event == "missedCall":
+	case "missedCall":
 		d.emitAutomation(callAutomation("call.missed", dev, b))
 		d.notify(desktop.Notification{
 			AppName: name, Title: "Missed call from " + b.caller(), Body: callDetail(b, name),
 			Category: "call.unanswered", Timeout: -1,
 		})
 	}
+}
+
+func (d *Daemon) watchCallLink(dev *Device, l *lan.Link) {
+	<-l.Done()
+	// Each watched link queues one cleanup, even when the phone-request queue is full.
+	d.runContent(&d.content.mediaQ, math.MaxInt, func() { d.dropCall(dev, l) })
 }
 
 // dropCall ends the call state of the phone dev when the link l that
@@ -249,6 +279,7 @@ func (d *Daemon) dropCall(dev *Device, l *lan.Link) {
 	dev.callOK = false
 	d.mu.Unlock()
 	d.markDirty()
+	d.endCall(c, true)
 	if c.notice != 0 && d.notifier != nil {
 		_ = d.notifier.Close(c.notice)
 	}

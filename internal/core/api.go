@@ -581,6 +581,7 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 		d.mu.Lock()
 		can, link := dev.accepts(proto.TypeFluxTelephonyAction), dev.link
 		valid := dev.Paired && link != nil && dev.callOK && dev.call.State == "ringing" && !dev.call.Waiting && dev.call.ID == p.ID
+		denied := dev.call.ActionsAllowed != nil && !*dev.call.ActionsAllowed
 		d.mu.Unlock()
 		if !can {
 			return nil, apiErr("not_supported", "%s cannot answer or reject calls from this computer", name)
@@ -590,6 +591,9 @@ func (d *Daemon) Call(ctx context.Context, method string, raw json.RawMessage) (
 		}
 		if !valid {
 			return nil, apiErr("bad_params", "call.action needs the current ringing call id")
+		}
+		if denied {
+			return nil, apiErr("permission_denied", "%s needs permission to answer or reject calls", name)
 		}
 		return map[string]any{"sent": true}, link.Send(proto.New(proto.TypeFluxTelephonyAction, map[string]any{"action": p.Action, "id": p.ID}))
 	}

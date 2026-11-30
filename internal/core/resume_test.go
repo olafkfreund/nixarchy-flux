@@ -1340,6 +1340,42 @@ func TestResumeSlowChunkIsNotIdle(t *testing.T) {
 
 // The state cannot be saved after the rename: the published file stays (R6).
 func TestResumeStateSaveFailureKeepsFile(t *testing.T) {
+	t.Cleanup(func() { renameFile = os.Rename })
+	r := newRx(t)
+	f := mkfile(1, 2000)
+	r.expect2(r.offer(f), "offset")
+	r.expect2(r.chunk(f, 0, 1000), "offset")
+	state := filepath.Join(r.folder(f), "state.json")
+	renameFile = func(source, destination string) error {
+		if err := os.Rename(source, destination); err != nil {
+			return err
+		}
+		if err := os.Rename(state, state+".pending"); err != nil {
+			return err
+		}
+		return os.Mkdir(state, 0o700)
+	}
+	r.expect2(r.chunk(f, 1000, 1000), "done")
+	got, err := os.ReadFile(filepath.Join(r.downloads, f.name))
+	if err != nil || !bytes.Equal(got, f.data) {
+		t.Fatalf("final file: %d bytes, %v", len(got), err)
+	}
+	if err := os.Remove(state); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(state+".pending", state); err != nil {
+		t.Fatal(err)
+	}
+	r.expect2(r.offer(f), "done")
+	if rec, _ := r.record(f); rec.Path == "" || rec.Reserved != "" {
+		t.Fatalf("reconciled record: %+v", rec)
+	}
+	if entries, err := os.ReadDir(r.downloads); err != nil || len(entries) != 1 {
+		t.Fatalf("retry produced duplicate downloads: %v, %v", entries, err)
+	}
+}
+
+func TestResumeReservationSaveFailureKeepsPartial(t *testing.T) {
 	s := stubSpace(t)
 	r := newRx(t)
 	f := mkfile(1, 2000)
@@ -1353,17 +1389,88 @@ func TestResumeStateSaveFailureKeepsFile(t *testing.T) {
 		t.Fatal("the worker did not block")
 	}
 	state := filepath.Join(r.folder(f), "state.json")
-	if err := os.Remove(state); err != nil {
+	if err := os.Rename(state, state+".original"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(state, "x"), 0o700); err != nil {
+	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	release()
-	r.expect2(r.next(), "done")
-	got, err := os.ReadFile(filepath.Join(r.downloads, f.name))
-	if err != nil || !bytes.Equal(got, f.data) {
-		t.Fatalf("final file: %d bytes, %v", len(got), err)
+	r.expect2(r.next(), "error")
+	assertNoDownloadParts(t, r.downloads, f.name)
+	if got, err := os.ReadFile(r.partial(f)); err != nil || !bytes.Equal(got, f.data) {
+		t.Fatalf("verified partial: %d bytes, %v", len(got), err)
+	}
+	if err := os.Remove(state); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(state+".original", state); err != nil {
+		t.Fatal(err)
+	}
+	r.expect2(r.offer(f), "done")
+	r.expect2(r.offer(f), "done")
+	if entries, err := os.ReadDir(r.downloads); err != nil || len(entries) != 1 {
+		t.Fatalf("retry produced duplicate downloads: %v, %v", entries, err)
+	}
+}
+
+func TestResumeInterruptedPublication(t *testing.T) {
+	for _, state := range []string{"reserved", "published", "replaced"} {
+		t.Run(state, func(t *testing.T) {
+			r := newRx(t)
+			f := mkfile(1, 2000)
+			f.name = safeName(strings.Repeat("文", 100) + ".zip")
+			offer := f.msg("offer", 0)
+			dest := filepath.Join(r.downloads, f.name)
+			if err := os.WriteFile(dest, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			st, err := os.Stat(dest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stat := st.Sys().(*syscall.Stat_t)
+			rec := incomingRecord{Name: f.name, Size: offer.Size, Hash: offer.Hash, Device: r.peer.ID,
+				Reserved: dest, ReservedDev: uint64(stat.Dev), ReservedIno: stat.Ino}
+			if err := saveJSON(filepath.Join(r.folder(f), "state.json"), rec); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(r.partial(f), f.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			switch state {
+			case "published":
+				// Cross-filesystem publication can leave the full source in place.
+				if err := os.WriteFile(dest, f.data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "replaced":
+				// Same size and wrong digest. Preserve the file now at the destination.
+				if err := os.WriteFile(dest, bytes.Repeat([]byte("x"), len(f.data)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.expect2(r.offer(f), "done")
+			r.expect2(r.offer(f), "done")
+			if exists(r.partial(f)) {
+				t.Fatal("completed receive kept its partial")
+			}
+			final, _ := r.record(f)
+			got, err := os.ReadFile(final.Path)
+			if err != nil || !bytes.Equal(got, f.data) || final.Reserved != "" {
+				t.Fatalf("file %s: %d bytes, %v, metadata %+v", final.Path, len(got), err, final)
+			}
+			wantEntries := 1
+			if state == "replaced" {
+				wantEntries++
+				if got, err := os.ReadFile(dest); err != nil || !bytes.Equal(got, bytes.Repeat([]byte("x"), len(f.data))) {
+					t.Fatalf("existing destination was changed: %v", err)
+				}
+			}
+			if entries, err := os.ReadDir(r.downloads); err != nil || len(entries) != wantEntries {
+				t.Fatalf("download entries %v, want %d, error %v", entries, wantEntries, err)
+			}
+		})
 	}
 }
 

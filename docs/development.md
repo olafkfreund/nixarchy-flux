@@ -185,9 +185,13 @@ The `ios` job in `build.yml` also runs `make ios-release`.
 Then it checks that the built `Info.plist` has a text for each permission and lists `_flux._udp`.
 It also checks that the app and the share extension each contain `PrivacyInfo.xcprivacy`.
 
-Pull requests run no build, to save GitHub minutes.
-Each push to `master` runs all jobs, and macOS runners use the minutes at a high rate.
-To build and test a branch before the merge, start a manual run:
+## Pull request checks
+
+- [Linux PR checks](../.github/workflows/check-linux.yml) run on changes to Go or Qt sources, their build and test inputs, or the workflow itself. They build the Go binaries and Qt app, run the full Go race suite and vet, and test QML offscreen.
+- [Android PR checks](../.github/workflows/check-android.yml) run on changes to `android/`, the shared protocol under `internal/proto/`, or the workflow itself. They test the tailnet helper, run Android unit tests and lint, and build debug and unsigned release APKs with ABI checks.
+
+The PR workflows use read-only repository access. Packaging and signing are handled by the [release workflows](releasing.md).
+To run the full `build.yml` workflow on a branch before merging, start a manual run:
 
 ```sh
 gh workflow run build.yml --ref BRANCH

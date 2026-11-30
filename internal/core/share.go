@@ -378,7 +378,7 @@ func (d *Daemon) receiveText(dev *Device, text string) {
 		d.toast("%s shared a text that is larger than %d MiB", name, desktop.MaxClipboardText>>20)
 		return
 	}
-	d.setClipboard(dev, text, false)
+	d.setClipboard(dev, text, clipboardShare)
 	d.mu.Lock()
 	name := dev.Name
 	d.lastClipAt = time.Now()

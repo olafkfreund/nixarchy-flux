@@ -111,6 +111,56 @@ func TestHandleTelephony(t *testing.T) {
 	}
 }
 
+func TestPauseAcrossPhones(t *testing.T) {
+	for _, lost := range []bool{false, true} {
+		name := "both calls end"
+		if lost {
+			name = "one phone disconnects"
+		}
+		t.Run(name, func(t *testing.T) {
+			m := &fakeMedia{players: []desktop.Player{{Name: "spotify", Playing: true}, {Name: "mpv"}}}
+			d := &Daemon{cfg: &config.Config{PauseMediaOnCall: true}, logger: log.New(io.Discard, "", 0), callPlayers: m}
+			first := &Device{ID: "p1", Paired: true}
+			second := &Device{ID: "p2", Paired: true}
+			d.callEvent(first, nil, callBody{Event: "talking"})
+			m.set("mpv", true)
+			d.callEvent(second, nil, callBody{Event: "ringing"})
+			pauses := []string{"spotify:Pause", "mpv:Pause"}
+			if !slices.Equal(m.actions, pauses) {
+				t.Fatalf("overlapping calls: %v", m.actions)
+			}
+			if lost {
+				link := &lan.Link{}
+				d.calls[first.ID].link = link
+				d.dropCall(first, link)
+			} else {
+				d.callEvent(first, nil, callBody{Event: "talking", IsCancel: "true"})
+			}
+			if !slices.Equal(m.actions, pauses) {
+				t.Fatalf("one call remains: %v", m.actions)
+			}
+			d.callEvent(second, nil, callBody{Event: "missedCall"})
+			d.callEvent(second, nil, callBody{Event: "ringing", IsCancel: "true"})
+			want := pauses
+			if !lost {
+				want = append(want, "spotify:Play", "mpv:Play")
+			}
+			if !slices.Equal(m.actions, want) {
+				t.Fatalf("last call ends: %v, want %v", m.actions, want)
+			}
+			if lost {
+				m.set("mpv", true)
+				m.actions = nil
+				d.callEvent(second, nil, callBody{Event: "talking"})
+				d.callEvent(second, nil, callBody{Event: "talking", IsCancel: "true"})
+				if !slices.Equal(m.actions, []string{"mpv:Pause", "mpv:Play"}) {
+					t.Fatalf("later call: %v", m.actions)
+				}
+			}
+		})
+	}
+}
+
 func TestCallViews(t *testing.T) {
 	d, dev := approveDaemon()
 	current := time.Unix(1_700_000_000, 0)
@@ -252,7 +302,33 @@ func TestCallActionMethod(t *testing.T) {
 	d.mu.Lock()
 	dev.call.State, dev.call.Waiting, dev.callOK = "ringing", false, true
 	d.mu.Unlock()
+	report := func(allowed bool) {
+		t.Helper()
+		d.handleTelephony(dev, telephonyPacket(map[string]any{"event": "ringing", "callId": "current", "actionsAllowed": allowed}))
+		waitIdle(t, d, &d.content.mediaQ)
+		view := dev.view().Call
+		if view == nil || view.ActionsAllowed == nil || *view.ActionsAllowed != allowed {
+			t.Fatalf("reported actionsAllowed=%v, call %+v", allowed, view)
+		}
+		*view.ActionsAllowed = !allowed
+	}
+	report(false)
 	for _, action := range []string{"answer", "reject"} {
+		if code := call("current", action); code != "permission_denied" {
+			t.Fatalf("%s without permission: %q", action, code)
+		}
+	}
+	for _, action := range []string{"answer", "reject"} {
+		// An older phone does not send actionsAllowed. Keep accepting its requests.
+		if action == "answer" {
+			d.handleTelephony(dev, telephonyPacket(map[string]any{"event": "ringing", "callId": "current"}))
+			waitIdle(t, d, &d.content.mediaQ)
+			if dev.view().Call.ActionsAllowed != nil {
+				t.Fatal("missing actionsAllowed kept the previous value")
+			}
+		} else {
+			report(true)
+		}
 		if code := call("current", action); code != "" {
 			t.Fatalf("%s: %q", action, code)
 		}
@@ -365,6 +441,31 @@ func TestDropCall(t *testing.T) {
 	d.callEvent(dev, nil, callBody{Event: "talking", IsCancel: "true"})
 	if len(m.actions) != 0 {
 		t.Fatalf("the end of a new call ran %v", m.actions)
+	}
+}
+
+func TestDropCallDespiteFullMediaQueue(t *testing.T) {
+	ctx := t.Context()
+	link, _, _, id := linkPair(t, ctx)
+	d := &Daemon{cfg: &config.Config{}, logger: log.New(io.Discard, "", 0)}
+	dev := &Device{ID: id, Paired: true}
+	d.callEvent(dev, nil, callBody{Event: "talking"})
+	d.calls[dev.ID].link = link
+	started, release := make(chan struct{}), make(chan struct{})
+	d.runMedia(func() {
+		close(started)
+		<-release
+	})
+	<-started
+	for range maxMediaJobs {
+		d.runMedia(func() {})
+	}
+	link.Close()
+	d.watchCallLink(dev, link)
+	close(release)
+	waitIdle(t, d, &d.content.mediaQ)
+	if d.calls[dev.ID] != nil || dev.callOK {
+		t.Fatal("closed link kept its active call after the full queue drained")
 	}
 }
 

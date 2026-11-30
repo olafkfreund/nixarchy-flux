@@ -651,6 +651,29 @@ Item {
       compare(sent.length, 1)
       compare(sent[0].params.id, "hasOwnProperty")
     }
+
+    function test_incomingCallFollowsPhoneState() {
+      mock.updateDevice(top.pixel, function (d) {
+        d.call = { id: "call-1", state: "ringing", caller: "Ann", actionsAllowed: false }
+        d.plugins.push("telephony.action")
+        return d
+      })
+      var view = createTemporaryObject(viewComponent, top)
+      compare(view.localFilePaths(["file:///tmp/a%20b%23.txt", "file://remote/tmp/c"]), ["/tmp/a b#.txt"])
+      var notice = findBy(view, "objectName", "incomingCall")
+      verify(notice.visible)
+      compare(notice.action, "")
+      mock.updateDevice(top.pixel, function (d) { d.call.actionsAllowed = true; return d })
+      compare(notice.action, "Answer")
+      notice.activated()
+      var requests = requestsOf("call.action")
+      compare(requests.length, 1)
+      compare(requests[0].params, { device: top.pixel, id: "call-1", action: "answer" })
+      verify(notice.message.includes("Waiting"))
+      mock.updateDevice(top.pixel, function (d) { d.call.state = "talking"; return d })
+      verify(!notice.visible)
+      compare(view.pendingCall, null)
+    }
   }
 
   TestCase {

@@ -286,13 +286,11 @@ void FluxBackend::pickFiles(const QString &title, const QJSValue &cb)
         if (cb.isCallable())
             invoke(cb, {paths});
     });
-    connect(proc, &QProcess::errorOccurred, this, [this, proc, cb](QProcess::ProcessError err) {
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, title, cb](QProcess::ProcessError err) {
         if (err != QProcess::FailedToStart)
             return;
         proc->deleteLater();
-        emit toast(QStringLiteral("The Omarchy file chooser is not available"));
-        if (cb.isCallable())
-            invoke(cb, {m_engine->newArray()});
+        emit pickFilesFallback(title, cb);
     });
     proc->start(QStringLiteral("omarchy"),
                 {QStringLiteral("file"), QStringLiteral("select"), QStringLiteral("--title"), title,

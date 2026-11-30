@@ -47,6 +47,56 @@ func deviceField(devs map[string]map[string]json.RawMessage, field, fill string)
 	return b
 }
 
+func callCommand(device string, args []string) error {
+	if len(args) > 0 {
+		if len(args) != 2 || (args[0] != "answer" && args[0] != "reject") || strings.TrimSpace(args[1]) == "" {
+			return usageErr("Usage: flux-cli call [answer|reject ID]")
+		}
+		err := act("call.action", map[string]any{"device": device, "action": args[0], "id": args[1]})
+		if err == nil && !jsonMode {
+			fmt.Println("Request sent. Check the phone or run flux-cli call for its current state.")
+		}
+		return err
+	}
+	devs, err := devicesRaw(device)
+	if err != nil {
+		return err
+	}
+	if jsonMode {
+		emitJSON(deviceField(devs, "call", "null"))
+		return nil
+	}
+	active := false
+	for _, id := range sortedDevices(devs) {
+		d := devs[id]
+		if len(d["call"]) == 0 {
+			continue
+		}
+		var v struct{ ID, State, Caller, Number string }
+		if err := json.Unmarshal(d["call"], &v); err != nil {
+			return err
+		}
+		if v.State == "" {
+			continue
+		}
+		var name string
+		_ = json.Unmarshal(d["name"], &name)
+		caller := v.Caller
+		if caller == "" {
+			caller = v.Number
+		}
+		if caller == "" {
+			caller = "Unknown caller"
+		}
+		fmt.Printf("%s: %s  %s  %s\n", safe(name), safe(v.State), safe(caller), safe(v.ID))
+		active = true
+	}
+	if !active {
+		fmt.Println("No active calls")
+	}
+	return nil
+}
+
 func notificationActions(device string, args []string) error {
 	sub := args[0]
 	if len(args) < 2 || args[1] == "" {

@@ -7,7 +7,11 @@
   "//": "Firefox and Zen read the background as a list of scripts rather than a service worker. The add-on ID is fixed here on purpose: it is what `flux-cli browser install` writes into allowed_extensions of the host manifest, and the UUID a profile hands the add-on belongs to the profile, not to the host manifest.",
   "browser_specific_settings": {
     "gecko": {
-      "id": "flux@omarchy.org"
+      "id": "flux@omarchy.org",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["browsingActivity", "websiteContent"]
+      }
     }
   },
   "permissions": [

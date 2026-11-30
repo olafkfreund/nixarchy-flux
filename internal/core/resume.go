@@ -36,12 +36,33 @@ type resumeMessage struct {
 }
 
 type incomingRecord struct {
-	Name     string `json:"name"`
-	Size     int64  `json:"size"`
-	Hash     string `json:"hash"`
-	Path     string `json:"path,omitempty"`
-	Canceled bool   `json:"canceled,omitempty"`
-	Device   string `json:"device,omitempty"`
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
+	Hash        string `json:"hash"`
+	Path        string `json:"path,omitempty"`
+	Reserved    string `json:"reserved,omitempty"`
+	ReservedDev uint64 `json:"reservedDev,omitempty"`
+	ReservedIno uint64 `json:"reservedIno,omitempty"`
+	Canceled    bool   `json:"canceled,omitempty"`
+	Device      string `json:"device,omitempty"`
+}
+
+// ownsReservation recognizes the empty file we reserved, even after a restart.
+func (r incomingRecord) ownsReservation(st os.FileInfo) bool {
+	if st == nil || !st.Mode().IsRegular() || st.Size() != 0 {
+		return false
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	return ok && uint64(sys.Dev) == r.ReservedDev && sys.Ino == r.ReservedIno
+}
+
+func (r *incomingRecord) clearReservation(remove bool) {
+	if r.Reserved != "" && remove {
+		if st, err := os.Lstat(r.Reserved); err == nil && r.ownsReservation(st) {
+			_ = os.Remove(r.Reserved)
+		}
+	}
+	r.Reserved, r.ReservedDev, r.ReservedIno = "", 0, 0
 }
 
 // maxPartials is the number of unfinished transfers that 1 device can have
@@ -401,6 +422,7 @@ func (d *Daemon) endResumeRun(w *resumeWorker, id string, err error) {
 		var record incomingRecord
 		if data, readErr := os.ReadFile(meta); readErr == nil && json.Unmarshal(data, &record) == nil {
 			record.Canceled = true
+			record.clearReservation(true)
 			if saveErr := saveJSON(meta, record); saveErr != nil {
 				d.logf("cancel transfer %s: %v", id, saveErr)
 			}
@@ -543,6 +565,58 @@ func (r transportReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
+// recoverPublication completes a verified rename whose final state was never saved.
+func recoverPublication(ctx context.Context, r *incomingRecord, meta, part string) error {
+	st, err := os.Lstat(r.Reserved)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !st.Mode().IsRegular() {
+		r.clearReservation(false)
+		return saveJSON(meta, *r)
+	}
+	if err != nil || r.ownsReservation(st) {
+		return err
+	}
+	if st.Size() == r.Size {
+		f, err := os.OpenFile(r.Reserved, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		current, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(st, current) {
+			return errors.New("the reserved transfer destination changed")
+		}
+		h := sha256.New()
+		n, err := io.CopyN(h, ctxReader{ctx, f}, r.Size)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if n == r.Size && hex.EncodeToString(h.Sum(nil)) == r.Hash {
+			after, err := os.Lstat(r.Reserved)
+			if err != nil {
+				return err
+			}
+			if !os.SameFile(st, after) || st.Size() != after.Size() || !st.ModTime().Equal(after.ModTime()) {
+				return errors.New("the reserved transfer destination changed")
+			}
+			if err := syncDir(filepath.Dir(r.Reserved)); err != nil {
+				return err
+			}
+			r.Path = r.Reserved
+			r.clearReservation(false)
+			if err := saveJSON(meta, *r); err != nil {
+				return err
+			}
+			_ = os.Remove(part)
+			return nil
+		}
+	}
+	r.clearReservation(false)
+	return saveJSON(meta, *r)
+}
+
 func (d *Daemon) checkResumable(dev *Device, l *lan.Link, b resumeMessage) (resumeHead, error) {
 	var head resumeHead
 	if err := os.MkdirAll(d.resumeDir, 0o700); err != nil {
@@ -576,14 +650,19 @@ func (d *Daemon) checkResumable(dev *Device, l *lan.Link, b resumeMessage) (resu
 	head.record = incomingRecord{Name: b.Name, Size: b.Size, Hash: b.Hash, Device: dev.ID}
 	if data, err := os.ReadFile(metaPath); err == nil {
 		var old incomingRecord
-		if json.Unmarshal(data, &old) != nil || old.Name != head.record.Name || old.Size != head.record.Size || old.Hash != head.record.Hash {
+		if json.Unmarshal(data, &old) != nil || old.Name != head.record.Name || old.Size != head.record.Size || old.Hash != head.record.Hash || old.Device != "" && old.Device != dev.ID {
 			return head, errors.New("transfer metadata changed")
 		}
 		head.record, head.exists = old, true
 		if old.Canceled {
 			return head, errors.New("the transfer was canceled")
 		}
-		if old.Path != "" {
+		if head.record.Reserved != "" && head.record.Path == "" {
+			if err := recoverPublication(d.ctx, &head.record, metaPath, part); err != nil {
+				return head, err
+			}
+		}
+		if head.record.Path != "" {
 			head.done = true
 			return head, nil
 		}
@@ -706,23 +785,49 @@ func (d *Daemon) receiveResumable(ctx context.Context, dev *Device, l *lan.Link,
 		_ = f.Truncate(0)
 		return ack, errors.New("the file checksum does not match")
 	}
+	if err := f.Sync(); err != nil {
+		return ack, err
+	}
 	d.mu.Lock()
 	destDir := d.cfg.DownloadPath()
 	d.mu.Unlock()
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return ack, err
-	}
-	r.Path, err = uniquePath(ctx, filepath.Join(destDir, b.Name))
-	if err != nil {
-		return ack, err
+	if r.Reserved == "" {
+		destDir, err = filepath.Abs(destDir)
+		if err != nil {
+			return ack, err
+		}
+		if err := os.MkdirAll(destDir, 0o755); err != nil {
+			return ack, err
+		}
+		r.Reserved, err = uniquePath(ctx, filepath.Join(destDir, b.Name))
+		if err != nil {
+			return ack, err
+		}
+		st, err := os.Lstat(r.Reserved)
+		if err != nil {
+			return ack, err
+		}
+		sys := st.Sys().(*syscall.Stat_t)
+		r.ReservedDev, r.ReservedIno = uint64(sys.Dev), sys.Ino
+	} else {
+		destDir = filepath.Dir(r.Reserved)
 	}
 	published := false
 	defer func() {
 		if !published {
-			_ = os.Remove(r.Path)
+			r.clearReservation(true)
 		}
 	}()
+	if err := syncDir(d.resumeDir); err != nil {
+		return ack, err
+	}
+	if err := saveJSON(metaPath, r); err != nil {
+		return ack, err
+	}
 	publish := func() error {
+		if st, err := os.Lstat(r.Reserved); err != nil || !r.ownsReservation(st) {
+			return errors.New("the reserved transfer destination changed")
+		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if !dev.Paired {
@@ -750,7 +855,7 @@ func (d *Daemon) receiveResumable(ctx context.Context, dev *Device, l *lan.Link,
 	if err := publish(); err != nil {
 		return ack, err
 	}
-	err = renameFile(part, r.Path)
+	err = renameFile(part, r.Reserved)
 	if errors.Is(err, syscall.EXDEV) {
 		d.mu.Lock()
 		run.transfer.State = "active"
@@ -782,20 +887,26 @@ func (d *Daemon) receiveResumable(ctx context.Context, dev *Device, l *lan.Link,
 		if err := publish(); err != nil {
 			return ack, err
 		}
-		err = os.Rename(temp.Name(), r.Path)
+		err = os.Rename(temp.Name(), r.Reserved)
 	}
 	if err != nil {
 		return ack, err
 	}
 	published = true
-	if err := saveJSON(metaPath, r); err != nil {
-		d.logf("save received transfer %s: %v", b.ID, err)
-	}
-	_ = os.Remove(part)
+	r.Path = r.Reserved
+	r.clearReservation(false)
 	d.mu.Lock()
 	run.transfer.Path = r.Path
 	d.mu.Unlock()
 	run.published = true
+	if err := syncDir(destDir); err != nil {
+		return ack, fmt.Errorf("sync received transfer: %w", err)
+	}
+	if err := saveJSON(metaPath, r); err != nil {
+		d.logf("save received transfer %s: %v", b.ID, err)
+	} else {
+		_ = os.Remove(part)
+	}
 	d.notify(desktop.Notification{AppName: "Flux", Title: "Received " + b.Name, Body: "Saved as " + r.Path,
 		Actions: []desktop.Action{{Key: "open:" + r.Path, Label: "Open"}}})
 	ack.Action = "done"

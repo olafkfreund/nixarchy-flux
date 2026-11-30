@@ -135,7 +135,7 @@ make android
 ```
 
 GitHub Actions builds the complete Arch package, the Android APKs, and the macOS and iOS apps for each push to the `master` branch.
-Pull requests run no build.
+Relevant pull requests run the [Linux and Android checks](docs/development.md#pull-request-checks).
 Stable version tags produce a signed APK, an Arch package, an AUR recipe, an ad hoc signed macOS app, an unsigned iOS app for sideload tools, and checksums.
 This fork does not publish to AUR.
 

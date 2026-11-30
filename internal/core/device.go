@@ -132,13 +132,14 @@ type Battery struct {
 }
 
 type CallView struct {
-	ID        string   `json:"id"`
-	State     string   `json:"state"`
-	Caller    string   `json:"caller"`
-	Number    string   `json:"number"`
-	Since     int64    `json:"since"`
-	Waiting   bool     `json:"waiting"`
-	HandsFree []string `json:"handsFree"`
+	ID             string   `json:"id"`
+	State          string   `json:"state"`
+	Caller         string   `json:"caller"`
+	Number         string   `json:"number"`
+	Since          int64    `json:"since"`
+	Waiting        bool     `json:"waiting"`
+	HandsFree      []string `json:"handsFree"`
+	ActionsAllowed *bool    `json:"actionsAllowed,omitempty"`
 }
 
 type MissedView struct {
@@ -361,6 +362,9 @@ func (dev *Device) view() DeviceView {
 	if dev.callOK {
 		call := dev.call
 		call.HandsFree = slices.Clone(call.HandsFree)
+		if call.ActionsAllowed != nil {
+			call.ActionsAllowed = new(*call.ActionsAllowed)
+		}
 		v.Call = &call
 	}
 	if dev.lastCall.End != "" && now().Unix()-dev.lastCall.At < 30 {

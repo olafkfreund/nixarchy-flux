@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -157,16 +158,31 @@ func fakeRecorder(t *testing.T) string {
 	// the stream, so it cannot hold the stream open after the shell exits.
 	script := "#!/bin/sh\n" +
 		"if [ \"$1\" = --list-monitors ]; then echo \"$1\" >> " + runs + "; echo 'DP-1|1920x1080'; exit 0; fi\n" +
-		"trap '/usr/bin/kill $pid; /usr/bin/sleep 0.3; echo end >> " + runs + "; exit 0' INT\n" +
-		"/usr/bin/sleep 10 >/dev/null & pid=$!\n" +
+		"trap 'kill $pid; sleep 0.3; echo end >> " + runs + "; exit 0' INT\n" +
+		"sleep 10 >/dev/null & pid=$!\n" +
 		"echo \"$1\" >> " + runs + "\n" +
-		"/usr/bin/touch " + mark + "\n" +
+		"touch " + mark + "\n" +
 		"wait $pid\n"
 	if err := os.WriteFile(filepath.Join(dir, desktopRecorder), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir)
+	setFixturePath(t, dir, "sleep", "touch")
 	return mark
+}
+
+// setFixturePath gives fake helpers their utilities without exposing host desktop tools.
+func setFixturePath(t *testing.T, dir string, tools ...string) {
+	t.Helper()
+	for _, tool := range tools {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(dir, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
 }
 
 func recorded(mark string) bool {

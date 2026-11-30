@@ -24,7 +24,16 @@ import (
 // and a folder outside it.
 func browseTree(t *testing.T) (home, outside string) {
 	t.Helper()
-	base := t.TempDir()
+	// Browse PC hides extra roots under dot-prefixed directories, even when TMPDIR is there.
+	base, err := os.MkdirTemp("/tmp", "flux-browse-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(base); err != nil {
+			t.Error(err)
+		}
+	})
 	home = filepath.Join(base, "home")
 	outside = filepath.Join(base, "outside")
 	drive := filepath.Join(base, "drive", "Documents")

@@ -1,10 +1,15 @@
 package org.omarchy.flux.core
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import kotlinx.serialization.json.JsonObject
 import org.omarchy.flux.protocol.Packet
 import org.omarchy.flux.protocol.Types
 import org.omarchy.flux.protocol.bodyOf
 import java.security.SecureRandom
+import java.util.concurrent.Executors
 
 /** The state of the phone line, as TelephonyManager reports it. */
 enum class LineState { Idle, Ringing, OffHook }
@@ -50,6 +55,12 @@ class CallTracker {
      * with the state. The number stays until the line is idle again.
      */
     @Synchronized fun snapshot() = CallSnapshot(state, callId, waiting)
+
+    @Synchronized fun currentEvent(): CallEvent? = when (state) {
+        LineState.Idle -> null
+        LineState.Ringing -> CallEvent("ringing", number = number, id = callId, waiting = waiting)
+        LineState.OffHook -> CallEvent("talking", number = number, id = callId)
+    }
 
     @Synchronized fun reset() {
         state = LineState.Idle
@@ -122,13 +133,26 @@ class CallTracker {
 object CallPackets {
     /** The contact name when the phone knows neither the number nor the name. */
     const val UNKNOWN = "Unknown caller"
+    private val reports = Executors.newSingleThreadExecutor { Thread(it, "flux-call-reports").apply { isDaemon = true } }
+
+    // State callbacks and reconnect snapshots enqueue from the main thread.
+    fun report(context: Context, e: CallEvent, targets: () -> List<Device>) {
+        reports.execute {
+            if (!FluxCore.settings.callAlerts) return@execute
+            Android.startHandsFree(context)
+            val n = e.number
+            val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+            val update = packet(e, n, n?.let { Android.contactName(context, it) }, Android.handsFreeNames(context), allowed)
+            targets().filter { Types.TELEPHONY in it.identity.incoming }.forEach { it.send(update) }
+        }
+    }
 
     /**
      * The body of a flux.telephony packet. Without the contacts
      * permission, [name] is null, and the packet has only the number. With
      * no number either, the name is [UNKNOWN].
      */
-    fun body(e: CallEvent, number: String?, name: String?, handsFree: List<String> = emptyList()): JsonObject {
+    fun body(e: CallEvent, number: String?, name: String?, handsFree: List<String> = emptyList(), actionsAllowed: Boolean? = null): JsonObject {
         val n = number?.trim().orEmpty()
         val c = name?.trim().orEmpty().ifEmpty { if (n.isEmpty()) UNKNOWN else "" }
         val fields = buildList {
@@ -136,6 +160,7 @@ object CallPackets {
             add("callId" to e.id)
             add("waiting" to e.waiting)
             add("handsFree" to handsFree)
+            if (actionsAllowed != null) add("actionsAllowed" to actionsAllowed)
             if (n.isNotEmpty()) add("phoneNumber" to n)
             if (c.isNotEmpty()) add("contactName" to c)
             if (e.cancel) add("isCancel" to true)
@@ -143,5 +168,6 @@ object CallPackets {
         return bodyOf(*fields.toTypedArray())
     }
 
-    fun packet(e: CallEvent, number: String?, name: String?, handsFree: List<String> = emptyList()) = Packet(Types.TELEPHONY, body(e, number, name, handsFree))
+    fun packet(e: CallEvent, number: String?, name: String?, handsFree: List<String> = emptyList(), actionsAllowed: Boolean? = null) =
+        Packet(Types.TELEPHONY, body(e, number, name, handsFree, actionsAllowed))
 }

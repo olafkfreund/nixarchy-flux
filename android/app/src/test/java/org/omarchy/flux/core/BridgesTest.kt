@@ -167,10 +167,22 @@ class BridgesTest {
         assertFalse(unknown.has("phoneNumber"))
 
         val call = CallTracker().onState(LineState.Ringing).single()
-        val withHandsFree = Packet(Types.TELEPHONY, CallPackets.body(call, null, null, listOf("p620", "razer")))
+        val withHandsFree = CallPackets.packet(call, null, null, listOf("p620", "razer"), actionsAllowed = false)
         assertEquals(call.id, withHandsFree.string("callId"))
         assertEquals(false, withHandsFree.bool("waiting"))
         assertEquals(listOf("p620", "razer"), withHandsFree.strings("handsFree"))
+        assertEquals(false, withHandsFree.bool("actionsAllowed"))
+    }
+
+    @Test
+    fun reconnectReportsTheCurrentCall() {
+        val tracker = CallTracker()
+        val ring = tracker.onState(LineState.Ringing, "+47 123").single()
+        assertEquals(ring, tracker.currentEvent())
+        val talking = tracker.onState(LineState.OffHook).single()
+        assertEquals(talking, tracker.currentEvent())
+        tracker.onState(LineState.Idle)
+        assertEquals(null, tracker.currentEvent())
     }
 
     private fun notification(vararg fields: Pair<String, Any?>) = Packet(Types.NOTIFICATION, bodyOf(*fields))

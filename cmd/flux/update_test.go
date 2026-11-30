@@ -63,7 +63,12 @@ func TestRootInstall(t *testing.T) {
 	if !strings.Contains(rootInstall, path) {
 		t.Fatalf("the script does not set %q", path)
 	}
-	script := strings.Replace(rootInstall, path, "PATH="+bin+":/usr/bin:/bin\n", 1)
+	mktemp, err := exec.LookPath("mktemp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+filepath.Dir(mktemp))
+	script := strings.Replace(rootInstall, path, "", 1)
 	name := "omarchy-flux-0.7.0-1-x86_64.pkg.tar.zst"
 	pkg := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(pkg, []byte("package"), 0o644); err != nil {

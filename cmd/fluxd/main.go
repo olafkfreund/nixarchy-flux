@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -66,15 +67,25 @@ func main() {
 			logger.Fatalf("fluxd: the runtime folder: %v. Log in with a session that has /run/user/%d, or set XDG_RUNTIME_DIR", err, os.Getuid())
 		}
 	}
+	// Reserve the socket before initializing persistent state. The state
+	// locks also cover another instance started with a custom socket path.
+	ln, err := ipc.Listen(config.SocketPath())
+	if err != nil {
+		logger.Fatalf("fluxd: %v", err)
+	}
+	defer ln.Close()
+	configLock, dataLock, err := lockState(config.ConfigDir(), config.DataDir())
+	if err != nil {
+		ln.Close()
+		logger.Fatalf("fluxd: %v", err)
+	}
+	defer configLock.Close()
+	defer dataLock.Close()
 	opts := core.Options{Headless: *headless, UDPPort: *udpPort, FirstTCPPort: *tcpPort, Version: version}
 	opts.ReleaseURL, opts.ReleaseDelay = releaseCheck(*headless)
 	d, err := core.New(ctx, logger, opts)
 	if err != nil {
-		logger.Fatalf("fluxd: %v", err)
-	}
-	// A second fluxd stops here, before it starts the network.
-	ln, err := ipc.Listen(config.SocketPath())
-	if err != nil {
+		ln.Close()
 		logger.Fatalf("fluxd: %v", err)
 	}
 	// The ssh-agent of the phone keys. fluxd runs without it when the
@@ -158,4 +169,43 @@ func main() {
 		os.Exit(exitUpgrade)
 	default:
 	}
+}
+
+func lockState(configDir, dataDir string) (conf, data *os.File, err error) {
+	for _, entry := range []struct {
+		dir  string
+		file **os.File
+	}{{configDir, &conf}, {dataDir, &data}} {
+		if err = os.MkdirAll(entry.dir, 0o700); err != nil {
+			break
+		}
+		if *entry.file, err = os.Open(entry.dir); err != nil {
+			break
+		}
+		if entry.file == &data {
+			cfgInfo, cfgErr := conf.Stat()
+			dataInfo, dataErr := data.Stat()
+			if err = errors.Join(cfgErr, dataErr); err != nil {
+				break
+			}
+			if os.SameFile(cfgInfo, dataInfo) {
+				return conf, data, nil
+			}
+		}
+		if err = syscall.Flock(int((*entry.file).Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			if errors.Is(err, syscall.EWOULDBLOCK) {
+				err = fmt.Errorf("fluxd already owns %s", entry.dir)
+			}
+			break
+		}
+	}
+	if err != nil {
+		if data != nil {
+			data.Close()
+		}
+		if conf != nil {
+			conf.Close()
+		}
+	}
+	return conf, data, err
 }

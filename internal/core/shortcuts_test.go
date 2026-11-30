@@ -192,7 +192,7 @@ func fakeHyprctl(t *testing.T, delay string) string {
 	calls := filepath.Join(dir, "calls")
 	script := "#!/bin/sh\n" +
 		"echo \"$*\" >> " + calls + "\n" +
-		"/usr/bin/sleep " + delay + "\n" +
+		"sleep " + delay + "\n" +
 		"case \"$*\" in\n" +
 		"'-j workspaces') echo '[{\"id\":1,\"windows\":2}]' ;;\n" +
 		"'-j activeworkspace') echo '{\"id\":1}' ;;\n" +
@@ -202,7 +202,7 @@ func fakeHyprctl(t *testing.T, delay string) string {
 	if err := os.WriteFile(filepath.Join(dir, "hyprctl"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir)
+	setFixturePath(t, dir, "sleep")
 	return calls
 }
 

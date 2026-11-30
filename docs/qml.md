@@ -106,7 +106,7 @@ Every host implements these members.
 | `devices`, `clipboard`, `transfers`, `commands` | `var` | `state.devices`, `state.clipboard`, `state.transfers`, `state.commands`, or an empty list. |
 | `settings`, `selfDevice` | `var` | `state.settings` and `state.self`, or an empty object. |
 | `call(method, params, cb)` | function | Sends one IPC request. `cb(err, result)` runs once. `err` is `{code, message}` or `null`. When the connection closes, each waiting `cb` gets the error `{code: "offline", message: "fluxd is not running"}`. |
-| `pickFiles(title, cb)` | function | Runs `omarchy file select --title <title> --multiple`. `cb(paths)` gets the absolute paths from the output, or an empty list when the user cancels or the chooser fails. The host does not trim the lines. A line that does not start with `/` continues the path before it, because a file name can contain a newline. |
+| `pickFiles(title, cb)` | function | Opens the Omarchy multiple-file chooser. The standalone app falls back to a Qt file dialog when the helper cannot start. `cb(paths)` receives absolute paths, or an empty list when the user cancels. |
 | `startDaemon(cb)` | function | Removes the `flux-cli off` marker `~/.config/flux/off`, then runs `systemctl --user start fluxd`. This is the same as `flux-cli on`. `cb(ok, message)` runs when the command ends. |
 | `toast(text)` | signal | A message from fluxd or the host. The window shows it for 2.2 seconds. |
 

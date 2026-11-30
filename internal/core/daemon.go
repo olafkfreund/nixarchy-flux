@@ -90,6 +90,7 @@ type Daemon struct {
 	// callPlayers are the players that a call pauses. It is the desktop
 	// media when media control works, else nil.
 	callPlayers callMedia
+	callPause   callPause
 	calls       map[string]*callState
 
 	// dnd is the Do Not Disturb of the desktop, or nil when the desktop has
