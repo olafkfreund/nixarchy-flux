@@ -12,8 +12,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"flux/internal/desktop"
 	"flux/internal/lan"
@@ -36,33 +39,27 @@ type resumeMessage struct {
 }
 
 type incomingRecord struct {
-	Name        string `json:"name"`
-	Size        int64  `json:"size"`
-	Hash        string `json:"hash"`
-	Path        string `json:"path,omitempty"`
-	Reserved    string `json:"reserved,omitempty"`
-	ReservedDev uint64 `json:"reservedDev,omitempty"`
-	ReservedIno uint64 `json:"reservedIno,omitempty"`
-	Canceled    bool   `json:"canceled,omitempty"`
-	Device      string `json:"device,omitempty"`
+	Name         string `json:"name"`
+	Size         int64  `json:"size"`
+	Hash         string `json:"hash"`
+	Path         string `json:"path,omitempty"`
+	Candidate    string `json:"candidate,omitempty"`
+	CandidateDev uint64 `json:"candidateDev,omitempty"`
+	CandidateIno uint64 `json:"candidateIno,omitempty"`
+	Canceled     bool   `json:"canceled,omitempty"`
+	Device       string `json:"device,omitempty"`
 }
 
-// ownsReservation recognizes the empty file we reserved, even after a restart.
-func (r incomingRecord) ownsReservation(st os.FileInfo) bool {
-	if st == nil || !st.Mode().IsRegular() || st.Size() != 0 {
+func (r incomingRecord) matchesCandidate(st os.FileInfo) bool {
+	if !st.Mode().IsRegular() || st.Size() != r.Size {
 		return false
 	}
-	sys, ok := st.Sys().(*syscall.Stat_t)
-	return ok && uint64(sys.Dev) == r.ReservedDev && sys.Ino == r.ReservedIno
+	sys := st.Sys().(*syscall.Stat_t)
+	return uint64(sys.Dev) == r.CandidateDev && sys.Ino == r.CandidateIno
 }
 
-func (r *incomingRecord) clearReservation(remove bool) {
-	if r.Reserved != "" && remove {
-		if st, err := os.Lstat(r.Reserved); err == nil && r.ownsReservation(st) {
-			_ = os.Remove(r.Reserved)
-		}
-	}
-	r.Reserved, r.ReservedDev, r.ReservedIno = "", 0, 0
+func (r *incomingRecord) clearCandidate() {
+	r.Candidate, r.CandidateDev, r.CandidateIno = "", 0, 0
 }
 
 // maxPartials is the number of unfinished transfers that 1 device can have
@@ -422,7 +419,7 @@ func (d *Daemon) endResumeRun(w *resumeWorker, id string, err error) {
 		var record incomingRecord
 		if data, readErr := os.ReadFile(meta); readErr == nil && json.Unmarshal(data, &record) == nil {
 			record.Canceled = true
-			record.clearReservation(true)
+			record.clearCandidate()
 			if saveErr := saveJSON(meta, record); saveErr != nil {
 				d.logf("cancel transfer %s: %v", id, saveErr)
 			}
@@ -536,8 +533,20 @@ func (d *Daemon) refused(dev *Device, err error) {
 	}
 }
 
-// renameFile is os.Rename. Tests replace it to act as another file system.
-var renameFile = os.Rename
+// renameFile publishes in place. Tests replace it to act as another file system.
+var renameFile = renameNoReplace
+
+func renameNoReplace(source, dest string) error {
+	err := unix.Renameat2(unix.AT_FDCWD, source, unix.AT_FDCWD, dest, unix.RENAME_NOREPLACE)
+	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.EOPNOTSUPP) {
+		// The caller removes the source after the publication is durable.
+		return os.Link(source, dest)
+	}
+	if err != nil {
+		return &os.LinkError{Op: "rename", Old: source, New: dest, Err: err}
+	}
+	return nil
+}
 
 type ctxReader struct {
 	ctx context.Context
@@ -565,56 +574,54 @@ func (r transportReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// recoverPublication completes a verified rename whose final state was never saved.
+// recoverPublication completes a verified publication whose final state was never saved.
 func recoverPublication(ctx context.Context, r *incomingRecord, meta, part string) error {
-	st, err := os.Lstat(r.Reserved)
-	if errors.Is(err, os.ErrNotExist) || err == nil && !st.Mode().IsRegular() {
-		r.clearReservation(false)
+	st, err := os.Lstat(r.Candidate)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !r.matchesCandidate(st) {
+		r.clearCandidate()
 		return saveJSON(meta, *r)
 	}
-	if err != nil || r.ownsReservation(st) {
+	if err != nil {
 		return err
 	}
-	if st.Size() == r.Size {
-		f, err := os.OpenFile(r.Reserved, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		current, err := f.Stat()
-		if err != nil {
-			return err
-		}
-		if !os.SameFile(st, current) {
-			return errors.New("the reserved transfer destination changed")
-		}
-		h := sha256.New()
-		n, err := io.CopyN(h, ctxReader{ctx, f}, r.Size)
-		if err != nil && !errors.Is(err, io.EOF) {
-			return err
-		}
-		if n == r.Size && hex.EncodeToString(h.Sum(nil)) == r.Hash {
-			after, err := os.Lstat(r.Reserved)
-			if err != nil {
-				return err
-			}
-			if !os.SameFile(st, after) || st.Size() != after.Size() || !st.ModTime().Equal(after.ModTime()) {
-				return errors.New("the reserved transfer destination changed")
-			}
-			if err := syncDir(filepath.Dir(r.Reserved)); err != nil {
-				return err
-			}
-			r.Path = r.Reserved
-			r.clearReservation(false)
-			if err := saveJSON(meta, *r); err != nil {
-				return err
-			}
-			_ = os.Remove(part)
-			return nil
-		}
+	f, err := os.OpenFile(r.Candidate, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
 	}
-	r.clearReservation(false)
-	return saveJSON(meta, *r)
+	defer f.Close()
+	current, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(st, current) {
+		return errors.New("the candidate transfer destination changed")
+	}
+	h := sha256.New()
+	n, err := io.CopyN(h, ctxReader{ctx, f}, r.Size)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if n != r.Size || hex.EncodeToString(h.Sum(nil)) != r.Hash {
+		r.clearCandidate()
+		return saveJSON(meta, *r)
+	}
+	after, err := os.Lstat(r.Candidate)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(st, after) || st.Size() != after.Size() || !st.ModTime().Equal(after.ModTime()) {
+		return errors.New("the candidate transfer destination changed")
+	}
+	if err := syncDir(filepath.Dir(r.Candidate)); err != nil {
+		return err
+	}
+	r.Path = r.Candidate
+	r.clearCandidate()
+	if err := saveJSON(meta, *r); err != nil {
+		return err
+	}
+	_ = os.Remove(part)
+	return nil
 }
 
 func (d *Daemon) checkResumable(dev *Device, l *lan.Link, b resumeMessage) (resumeHead, error) {
@@ -657,7 +664,7 @@ func (d *Daemon) checkResumable(dev *Device, l *lan.Link, b resumeMessage) (resu
 		if old.Canceled {
 			return head, errors.New("the transfer was canceled")
 		}
-		if head.record.Reserved != "" && head.record.Path == "" {
+		if head.record.Candidate != "" && head.record.Path == "" {
 			if err := recoverPublication(d.ctx, &head.record, metaPath, part); err != nil {
 				return head, err
 			}
@@ -791,43 +798,17 @@ func (d *Daemon) receiveResumable(ctx context.Context, dev *Device, l *lan.Link,
 	d.mu.Lock()
 	destDir := d.cfg.DownloadPath()
 	d.mu.Unlock()
-	if r.Reserved == "" {
-		destDir, err = filepath.Abs(destDir)
-		if err != nil {
-			return ack, err
-		}
-		if err := os.MkdirAll(destDir, 0o755); err != nil {
-			return ack, err
-		}
-		r.Reserved, err = uniquePath(ctx, filepath.Join(destDir, b.Name))
-		if err != nil {
-			return ack, err
-		}
-		st, err := os.Lstat(r.Reserved)
-		if err != nil {
-			return ack, err
-		}
-		sys := st.Sys().(*syscall.Stat_t)
-		r.ReservedDev, r.ReservedIno = uint64(sys.Dev), sys.Ino
-	} else {
-		destDir = filepath.Dir(r.Reserved)
+	destDir, err = filepath.Abs(destDir)
+	if err != nil {
+		return ack, err
 	}
-	published := false
-	defer func() {
-		if !published {
-			r.clearReservation(true)
-		}
-	}()
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return ack, err
+	}
 	if err := syncDir(d.resumeDir); err != nil {
 		return ack, err
 	}
-	if err := saveJSON(metaPath, r); err != nil {
-		return ack, err
-	}
 	publish := func() error {
-		if st, err := os.Lstat(r.Reserved); err != nil || !r.ownsReservation(st) {
-			return errors.New("the reserved transfer destination changed")
-		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if !dev.Paired {
@@ -852,10 +833,42 @@ func (d *Daemon) receiveResumable(ctx context.Context, dev *Device, l *lan.Link,
 		run.transfer.Done = run.transfer.Size
 		return nil
 	}
-	if err := publish(); err != nil {
-		return ack, err
+	publishFile := func(source string, info os.FileInfo, rename func(string, string) error) error {
+		sys := info.Sys().(*syscall.Stat_t)
+		r.CandidateDev, r.CandidateIno = uint64(sys.Dev), sys.Ino
+		ext := filepath.Ext(b.Name)
+		base := strings.TrimSuffix(b.Name, ext)
+		for i := 1; i <= maxUnique; i++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			name := b.Name
+			if i > 1 {
+				name = fmt.Sprintf("%s (%d)%s", base, i, ext)
+			}
+			r.Candidate = filepath.Join(destDir, name)
+			if _, err := os.Lstat(r.Candidate); err == nil {
+				continue
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err := saveJSON(metaPath, r); err != nil {
+				return err
+			}
+			if err := publish(); err != nil {
+				return err
+			}
+			err := rename(source, r.Candidate)
+			if !errors.Is(err, os.ErrExist) {
+				return err
+			}
+			d.mu.Lock()
+			run.transfer.State = "active"
+			d.mu.Unlock()
+		}
+		return fmt.Errorf("%d names like %s are taken", maxUnique, b.Name)
 	}
-	err = renameFile(part, r.Reserved)
+	err = publishFile(part, stat, renameFile)
 	if errors.Is(err, syscall.EXDEV) {
 		d.mu.Lock()
 		run.transfer.State = "active"
@@ -866,10 +879,7 @@ func (d *Daemon) receiveResumable(ctx context.Context, dev *Device, l *lan.Link,
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return ack, err
 		}
-		// err stays the outer error, so the result of the copy and the
-		// rename below replaces the EXDEV of the first rename.
-		var temp *os.File
-		temp, err = os.CreateTemp(destDir, partPrefix+"*"+partSuffix)
+		temp, err := os.CreateTemp(destDir, partPrefix+"*"+partSuffix)
 		if err != nil {
 			return ack, err
 		}
@@ -878,23 +888,24 @@ func (d *Daemon) receiveResumable(ctx context.Context, dev *Device, l *lan.Link,
 		if err == nil {
 			err = temp.Sync()
 		}
+		tempStat, statErr := temp.Stat()
+		if err == nil {
+			err = statErr
+		}
 		if closeErr := temp.Close(); err == nil {
 			err = closeErr
 		}
 		if err != nil {
 			return ack, err
 		}
-		if err := publish(); err != nil {
+		if err := publishFile(temp.Name(), tempStat, renameNoReplace); err != nil {
 			return ack, err
 		}
-		err = os.Rename(temp.Name(), r.Reserved)
-	}
-	if err != nil {
+	} else if err != nil {
 		return ack, err
 	}
-	published = true
-	r.Path = r.Reserved
-	r.clearReservation(false)
+	r.Path = r.Candidate
+	r.clearCandidate()
 	d.mu.Lock()
 	run.transfer.Path = r.Path
 	d.mu.Unlock()

@@ -18,6 +18,16 @@ import (
 	"flux/internal/proto"
 )
 
+type outboxWalkContext struct {
+	context.Context
+	onWalk func()
+}
+
+func (c outboxWalkContext) Err() error {
+	c.onWalk()
+	return c.Context.Err()
+}
+
 func TestOutboxQuarantineSurvivesTrustRepair(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -50,9 +60,20 @@ func TestOutboxQuarantineSurvivesTrustRepair(t *testing.T) {
 	if err := os.Mkdir(source, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	queued, err := d.SendFiles(d.devices[id], []string{source})
+	dev := d.devices[id]
+	reconnected := false
+	d.ctx = outboxWalkContext{Context: d.ctx, onWalk: func() {
+		// A normal reconnect parses the same pinned certificate into a new object.
+		cert := *dev.Cert
+		dev.Cert = &cert
+		reconnected = true
+	}}
+	queued, err := d.SendFiles(dev, []string{source})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !reconnected {
+		t.Fatal("certificate was not refreshed during the snapshot")
 	}
 	job := queued[0]
 	if job.Name != safeName(job.Name) || !strings.HasSuffix(job.Name, ".zip") {

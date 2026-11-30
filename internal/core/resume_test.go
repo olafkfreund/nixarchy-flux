@@ -301,12 +301,12 @@ func TestResumeCompletesByRename(t *testing.T) {
 func TestResumeCompletesAcrossFileSystems(t *testing.T) {
 	// Registered before newRx, so it runs after the receiver's cleanup has
 	// stopped the worker that reads renameFile.
-	t.Cleanup(func() { renameFile = os.Rename })
+	t.Cleanup(func() { renameFile = renameNoReplace })
 	renameFile = func(old, new string) error {
 		if filepath.Base(old) == "data" {
 			return &os.LinkError{Op: "rename", Old: old, New: new, Err: syscall.EXDEV}
 		}
-		return os.Rename(old, new)
+		return renameNoReplace(old, new)
 	}
 	r := newRx(t)
 	f := mkfile(3, 3000)
@@ -545,8 +545,14 @@ func TestResumeStartupCleanup(t *testing.T) {
 	if err := os.MkdirAll(downloads, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{".flux-123.part", ".flux-received-abc", "keep.txt"} {
+	for _, name := range []string{".flux-123.part", ".flux-received-abc", ".flux-active.part", "keep.txt"} {
 		if err := os.WriteFile(filepath.Join(downloads, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	for _, name := range []string{".flux-123.part", ".flux-received-abc"} {
+		if err := os.Chtimes(filepath.Join(downloads, name), old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -558,6 +564,9 @@ func TestResumeStartupCleanup(t *testing.T) {
 	}
 	if exists(filepath.Join(downloads, ".flux-123.part")) || exists(filepath.Join(downloads, ".flux-received-abc")) || !exists(filepath.Join(downloads, "keep.txt")) {
 		t.Fatal("the start must remove only the temporary files")
+	}
+	if !exists(filepath.Join(downloads, ".flux-active.part")) {
+		t.Fatal("startup removed a fresh partial that another profile could own")
 	}
 }
 
@@ -749,8 +758,8 @@ func TestResumeCancelBeforePublishWins(t *testing.T) {
 
 func TestResumeCancelAfterPublishKeepsFile(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
-	renameFile = func(old, new string) error { close(entered); <-release; return os.Rename(old, new) }
-	t.Cleanup(func() { renameFile = os.Rename })
+	renameFile = func(old, new string) error { close(entered); <-release; return renameNoReplace(old, new) }
+	t.Cleanup(func() { renameFile = renameNoReplace })
 	r := newRx(t)
 	f := mkfile(1, 2000)
 	r.expect2(r.offer(f), "offset")
@@ -1191,7 +1200,7 @@ func TestResumeCrossFsCopyFails(t *testing.T) {
 		}
 		return n, fmt.Errorf("disk failed")
 	}
-	t.Cleanup(func() { renameFile, copyAcross = os.Rename, io.Copy })
+	t.Cleanup(func() { renameFile, copyAcross = renameNoReplace, io.Copy })
 	r := newRx(t)
 	f := mkfile(1, 2000)
 	r.expect2(r.offer(f), "offset")
@@ -1204,7 +1213,7 @@ func TestResumeCrossFsCopyFails(t *testing.T) {
 	if n := r.size(r.partial(f)); n != 2000 {
 		t.Fatalf("partial %d bytes", n)
 	}
-	renameFile, copyAcross = os.Rename, io.Copy
+	renameFile, copyAcross = renameNoReplace, io.Copy
 	if rep := r.offer(f); rep.Action != "done" {
 		t.Fatal(rep)
 	}
@@ -1222,7 +1231,7 @@ func TestResumeCrossFsCopyLinkDrop(t *testing.T) {
 	hooked.Store(true)
 	renameFile = func(old, new string) error {
 		if !hooked.Load() {
-			return os.Rename(old, new)
+			return renameNoReplace(old, new)
 		}
 		return syscall.EXDEV
 	}
@@ -1240,7 +1249,7 @@ func TestResumeCrossFsCopyLinkDrop(t *testing.T) {
 		more, err := io.Copy(dst, src)
 		return n + more, err
 	}
-	t.Cleanup(func() { renameFile, copyAcross = os.Rename, io.Copy })
+	t.Cleanup(func() { renameFile, copyAcross = renameNoReplace, io.Copy })
 	r = newRx(t)
 	f := mkfile(1, 2000)
 	r.expect2(r.offer(f), "offset")
@@ -1340,14 +1349,14 @@ func TestResumeSlowChunkIsNotIdle(t *testing.T) {
 
 // The state cannot be saved after the rename: the published file stays (R6).
 func TestResumeStateSaveFailureKeepsFile(t *testing.T) {
-	t.Cleanup(func() { renameFile = os.Rename })
+	t.Cleanup(func() { renameFile = renameNoReplace })
 	r := newRx(t)
 	f := mkfile(1, 2000)
 	r.expect2(r.offer(f), "offset")
 	r.expect2(r.chunk(f, 0, 1000), "offset")
 	state := filepath.Join(r.folder(f), "state.json")
 	renameFile = func(source, destination string) error {
-		if err := os.Rename(source, destination); err != nil {
+		if err := renameNoReplace(source, destination); err != nil {
 			return err
 		}
 		if err := os.Rename(state, state+".pending"); err != nil {
@@ -1367,7 +1376,7 @@ func TestResumeStateSaveFailureKeepsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.expect2(r.offer(f), "done")
-	if rec, _ := r.record(f); rec.Path == "" || rec.Reserved != "" {
+	if rec, _ := r.record(f); rec.Path == "" || rec.Candidate != "" {
 		t.Fatalf("reconciled record: %+v", rec)
 	}
 	if entries, err := os.ReadDir(r.downloads); err != nil || len(entries) != 1 {
@@ -1415,38 +1424,50 @@ func TestResumeReservationSaveFailureKeepsPartial(t *testing.T) {
 }
 
 func TestResumeInterruptedPublication(t *testing.T) {
-	for _, state := range []string{"reserved", "published", "replaced"} {
+	for _, state := range []string{"pending", "published", "changed", "collision"} {
 		t.Run(state, func(t *testing.T) {
 			r := newRx(t)
 			f := mkfile(1, 2000)
 			f.name = safeName(strings.Repeat("文", 100) + ".zip")
 			offer := f.msg("offer", 0)
 			dest := filepath.Join(r.downloads, f.name)
-			if err := os.WriteFile(dest, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			st, err := os.Stat(dest)
-			if err != nil {
-				t.Fatal(err)
-			}
-			stat := st.Sys().(*syscall.Stat_t)
-			rec := incomingRecord{Name: f.name, Size: offer.Size, Hash: offer.Hash, Device: r.peer.ID,
-				Reserved: dest, ReservedDev: uint64(stat.Dev), ReservedIno: stat.Ino}
-			if err := saveJSON(filepath.Join(r.folder(f), "state.json"), rec); err != nil {
+			if err := os.MkdirAll(r.folder(f), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(r.partial(f), f.data, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			switch state {
-			case "published":
-				// Cross-filesystem publication can leave the full source in place.
-				if err := os.WriteFile(dest, f.data, 0o600); err != nil {
+			// Cross-filesystem publication can leave the full partial in place.
+			source := filepath.Join(r.folder(f), "verified-copy")
+			if err := os.WriteFile(source, f.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			st, err := os.Stat(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stat := st.Sys().(*syscall.Stat_t)
+			rec := incomingRecord{Name: f.name, Size: offer.Size, Hash: offer.Hash, Device: r.peer.ID,
+				Candidate: dest, CandidateDev: uint64(stat.Dev), CandidateIno: stat.Ino}
+			if err := saveJSON(filepath.Join(r.folder(f), "state.json"), rec); err != nil {
+				t.Fatal(err)
+			}
+			if state == "published" || state == "changed" {
+				if err := renameNoReplace(source, dest); err != nil {
 					t.Fatal(err)
 				}
-			case "replaced":
-				// Same size and wrong digest. Preserve the file now at the destination.
-				if err := os.WriteFile(dest, bytes.Repeat([]byte("x"), len(f.data)), 0o600); err != nil {
+			}
+			var existing []byte
+			switch state {
+			case "changed":
+				// Same inode and size, but different digest.
+				existing = bytes.Repeat([]byte("x"), len(f.data))
+			case "collision":
+				// Matching bytes in a file that this transfer never published.
+				existing = f.data
+			}
+			if existing != nil {
+				if err := os.WriteFile(dest, existing, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1457,13 +1478,13 @@ func TestResumeInterruptedPublication(t *testing.T) {
 			}
 			final, _ := r.record(f)
 			got, err := os.ReadFile(final.Path)
-			if err != nil || !bytes.Equal(got, f.data) || final.Reserved != "" {
+			if err != nil || !bytes.Equal(got, f.data) || final.Candidate != "" {
 				t.Fatalf("file %s: %d bytes, %v, metadata %+v", final.Path, len(got), err, final)
 			}
 			wantEntries := 1
-			if state == "replaced" {
+			if existing != nil {
 				wantEntries++
-				if got, err := os.ReadFile(dest); err != nil || !bytes.Equal(got, bytes.Repeat([]byte("x"), len(f.data))) {
+				if got, err := os.ReadFile(dest); err != nil || !bytes.Equal(got, existing) {
 					t.Fatalf("existing destination was changed: %v", err)
 				}
 			}
@@ -1474,15 +1495,47 @@ func TestResumeInterruptedPublication(t *testing.T) {
 	}
 }
 
+func TestResumePreservesEmptyFileCreatedBeforeRename(t *testing.T) {
+	t.Cleanup(func() { renameFile = renameNoReplace })
+	r := newRx(t)
+	f := mkfile(1, 2000)
+	dest := filepath.Join(r.downloads, f.name)
+	renameFile = func(source, candidate string) error {
+		if candidate == dest {
+			if rec, ok := r.record(f); !ok || rec.Candidate != candidate || rec.Path != "" {
+				return fmt.Errorf("journal missing before publication: %+v", rec)
+			}
+			competing, err := os.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+			if err != nil {
+				return err
+			}
+			if err := competing.Close(); err != nil {
+				return err
+			}
+		}
+		return renameNoReplace(source, candidate)
+	}
+	r.expect2(r.offer(f), "offset")
+	r.expect2(r.chunk(f, 0, int64(len(f.data))), "done")
+	r.expect2(r.offer(f), "done")
+	if got, err := os.ReadFile(dest); err != nil || len(got) != 0 {
+		t.Fatalf("competing empty file: %d bytes, %v", len(got), err)
+	}
+	final, _ := r.record(f)
+	if got, err := os.ReadFile(final.Path); err != nil || !bytes.Equal(got, f.data) || filepath.Base(final.Path) != "f1 (2).bin" {
+		t.Fatalf("published file %q: %d bytes, %v", final.Path, len(got), err)
+	}
+}
+
 // A link drop after the publish point leaves the published receive done.
 func TestResumeDoneSurvivesLateLinkDrop(t *testing.T) {
-	t.Cleanup(func() { renameFile = os.Rename })
+	t.Cleanup(func() { renameFile = renameNoReplace })
 	r := newRx(t)
 	renameFile = func(old, new string) error {
 		r.onDesk.Close()
 		<-r.onPhone.Done()
 		time.Sleep(50 * time.Millisecond)
-		return os.Rename(old, new)
+		return renameNoReplace(old, new)
 	}
 	f := mkfile(7, 2000)
 	r.expect2(r.offer(f), "offset")
@@ -1536,13 +1589,13 @@ func TestResumeWorkerUsesTheCurrentDevice(t *testing.T) {
 
 // An unpair after the file is published leaves the transfer done.
 func TestResumeUnpairAfterPublishKeepsDone(t *testing.T) {
-	t.Cleanup(func() { renameFile = os.Rename })
+	t.Cleanup(func() { renameFile = renameNoReplace })
 	r := newRx(t)
 	renameFile = func(old, new string) error {
 		r.b.mu.Lock()
 		r.peer.Paired = false
 		r.b.mu.Unlock()
-		return os.Rename(old, new)
+		return renameNoReplace(old, new)
 	}
 	f := mkfile(8, 2000)
 	r.expect2(r.offer(f), "offset")

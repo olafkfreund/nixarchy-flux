@@ -155,7 +155,7 @@ func (d *Daemon) queueFiles(dev *Device, paths []string) ([]*Transfer, error) {
 		return nil, apiErr("bad_params", "Select at least one file or folder")
 	}
 	d.mu.Lock()
-	device, deviceName, cert, peer, paired := dev.ID, dev.Name, dev.Cert, outboxPeer(dev), dev.Paired
+	device, deviceName, peer, paired := dev.ID, dev.Name, outboxPeer(dev), dev.Paired
 	d.mu.Unlock()
 	if !paired {
 		return nil, apiErr("not_paired", "The destination is no longer paired")
@@ -230,7 +230,7 @@ func (d *Daemon) queueFiles(dev *Device, paths []string) ([]*Transfer, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	d.mu.Lock()
-	if !dev.Paired || dev.Cert != cert {
+	if !dev.Paired || outboxPeer(dev) != peer {
 		d.mu.Unlock()
 		return nil, apiErr("not_paired", "The destination is no longer paired")
 	}

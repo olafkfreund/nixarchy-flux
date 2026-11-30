@@ -691,24 +691,8 @@ func (d *Daemon) cleanParts(dir string) {
 	}
 }
 
-// removeAllParts removes every temporary file of incoming transfers, also
-// the legacy .flux-received-* files. At start no transfer is running.
-func removeAllParts(dir string) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		name := e.Name()
-		if e.Type().IsRegular() && strings.HasPrefix(name, partPrefix) && (strings.HasSuffix(name, partSuffix) || strings.HasPrefix(name, ".flux-received-")) {
-			os.Remove(filepath.Join(dir, name))
-		}
-	}
-}
-
-// removeStaleParts removes the temporary files of incoming transfers that
-// stopped more than 1 day ago. Only a crash of fluxd or a power loss
-// leaves such a file.
+// removeStaleParts leaves fresh partials alone because another profile can
+// be receiving a file into the same download directory.
 func removeStaleParts(dir string, now time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -716,7 +700,7 @@ func removeStaleParts(dir string, now time.Time) {
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if !e.Type().IsRegular() || !strings.HasPrefix(name, partPrefix) || !strings.HasSuffix(name, partSuffix) {
+		if !e.Type().IsRegular() || !strings.HasPrefix(name, partPrefix) || !(strings.HasSuffix(name, partSuffix) || strings.HasPrefix(name, ".flux-received-")) {
 			continue
 		}
 		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > 24*time.Hour {
