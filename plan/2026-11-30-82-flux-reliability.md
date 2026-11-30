@@ -36,3 +36,9 @@ Run `make build-go test vet`, the QML suite with the installed Qt runner, the ex
 ## Rollback
 
 Revert code by step. Preserve original and recovered transfer files when rolling back. Recovery changes must keep the existing on-disk records readable or retain unresolved records separately without sending them automatically.
+
+## Deviations
+
+- Step 2 also updates `docs/workflows.md` with recovery instructions for held outbox snapshots.
+- Step 5 also updates `README.md` to describe the new PR checks. Android debug tests and release packaging run separately after a hosted combined run reported JVM linkage errors.
+- Step 6 verification used a staged Linux install, the release checksum and signature tests, and Firefox lint and archive checks. Physical Android call checks, a Mozilla-signed Firefox XPI, and verification of a published fork release remain pending. The fork release requires a merged commit and the existing release-environment approval. A signed XPI requires access to the Mozilla add-on ID.
