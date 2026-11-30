@@ -11,15 +11,8 @@ The Windows app is new. Its views run on the Windows runner of CI, but nobody ch
 
 ## Install
 
-Each release has the app as `flux-windows-VERSION.exe` on the [releases page](https://github.com/olafkfreund/nixarchy-flux/releases). It is 1 file that holds .NET, so the computer needs no .NET runtime. Put it in a folder of your choice and start it.
-
-The file has no Authenticode signature yet. Windows SmartScreen then shows "Windows protected your PC". Check the file against `SHA256SUMS` of the release first:
-
-```powershell
-Get-FileHash flux-windows-VERSION.exe -Algorithm SHA256
-```
-
-Then select **More info** and **Run anyway**.
+Download the `Flux-win-x64` artifact from a successful [Windows workflow run](https://github.com/olafkfreund/nixarchy-flux/actions/workflows/windows.yml) and extract `Flux.exe`, or [build it from source](#build-and-run).
+The executable includes .NET. It is unsigned, so Windows SmartScreen may prompt when you open it.
 
 At the first start, Flux adds a shortcut to the Start menu. Windows needs it to show the notifications of Flux.
 

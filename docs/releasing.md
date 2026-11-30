@@ -2,7 +2,7 @@
 
 [Documentation index](README.md)
 
-Stable tags build the complete desktop package and a signed Android APK.
+Stable tags build the Arch package and a signed Android APK.
 The release workflow publishes both with an AUR recipe archive, certificate details, SHA-256 checksums, and a signature of the checksums.
 The fork does not publish to AUR.
 
@@ -10,8 +10,8 @@ The fork does not publish to AUR.
 
 | Workflow | Trigger | Result |
 | --- | --- | --- |
-| `build.yml` | Push to `master` that changes more than the website or the Windows app, manual run, or reusable call | Arch package, Go tests, Android tests, lint, debug APK, unsigned release build, FluxKit tests, ad hoc signed macOS app, the iOS app with its simulator tests, an unsigned iOS Release build, and checks of its permission texts and privacy manifests. Pull requests run no build. |
-| `release.yml` | Push a `v*` tag or manually select an existing tag | Validated stable tag on `master`, tested desktop package, APK built without secrets and signed in a separate job, ad hoc signed macOS app, unsigned iOS app, the Windows app as `flux-windows-VERSION.exe` without an Authenticode signature, `SHA256SUMS` and its signature, and GitHub release |
+| `build.yml` | Push to `master` that changes more than the website or the Windows app, manual run, or reusable call | Arch package, Go tests, Android tests, lint, and debug and unsigned release APKs. Tagged calls also prepare the AUR recipe. Untagged runs build the macOS CI app and run the iOS build and tests when enabled. |
+| `release.yml` | Push a `v*` tag or manually select an existing tag | Validates the tag on `master` and publishes the tested Arch package, AUR recipe archive, APK signed in a separate job, Android certificate report, and signed checksums. |
 | `aur.yml` | Reusable workflow, not called by `release.yml` | AUR commit with `PKGBUILD`, `.SRCINFO`, and the install hook; the fork does not publish to AUR |
 | `windows.yml` | Push to `master` that changes `windows/` or `windows.yml`, or manual run | FluxKit tests on Windows, FluxKit tests against `fluxd` on Linux, the UI checks of the Windows app, and the self-contained `Flux.exe` as the artifact `Flux-win-x64`. Pull requests run no build. |
 | `pages.yml` | Push to `master` that changes `site/` or `pages.yml`, or manual run | The website in `site/` on GitHub Pages, without `site/tools/` and `site/README.md` |
@@ -284,9 +284,8 @@ git push origin v0.1.0
 ```
 
 The release workflow checks out the exact tag for all builds.
-It waits for the desktop, Android, and macOS checks before publication.
-The release attaches the macOS app from the `macos` job. The app is signed ad hoc and not notarized.
-The release skips the iOS tests. The `ipa` job builds the iOS app in Release without signing, for sideload tools.
+It waits for the Arch and Android checks before publication.
+For other platforms, see the [macOS build and CI artifact](macos.md#build-and-run), the [iPhone installation guide](ios.md#install-on-an-iphone), and the [Windows build and CI artifact](windows.md#install).
 The release starts as a draft until all assets upload.
 
 Only the highest stable tag on `master` becomes the latest release on GitHub.
@@ -306,10 +305,8 @@ To make the notes useful, give each commit on `master` a clear subject.
 Artifacts include:
 
 - `omarchy-flux-VERSION-1-x86_64.pkg.tar.zst`.
-- An Arch debug-symbol package when makepkg enables it.
+- `omarchy-flux-debug-VERSION-1-x86_64.pkg.tar.zst` when makepkg enables debug symbols.
 - `flux-android-VERSION.apk`.
-- `flux-macos-VERSION.zip` with the universal macOS app.
-- `flux-ios-VERSION.ipa` with the unsigned iOS app.
 - `omarchy-flux-VERSION-aur.tar.gz` with `PKGBUILD`, `.SRCINFO`, and the install hook.
 - `android-certificate.txt`.
 - `SHA256SUMS`.
@@ -348,7 +345,7 @@ The workflows use fixed versions, so an upstream change does not reach a release
   docker inspect --format '{{index .RepoDigests 0}}' archlinux:base-devel
   ```
 
-- The macOS and iOS jobs install XcodeGen `XCODEGEN_VERSION` and check `XCODEGEN_SHA256` in `build.yml` and `release.yml`.
+- The macOS and iOS jobs install XcodeGen `XCODEGEN_VERSION` and check `XCODEGEN_SHA256` in `build.yml`.
   To get the checksum of another version, such as 2.46.0:
 
   ```sh

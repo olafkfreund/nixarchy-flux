@@ -136,7 +136,7 @@ make android
 
 GitHub Actions builds the complete Arch package, the Android APKs, and the macOS and iOS apps for each push to the `master` branch.
 Relevant pull requests run the [Linux and Android checks](docs/development.md#pull-request-checks).
-Stable version tags produce a signed APK, an Arch package, an AUR recipe, an ad hoc signed macOS app, an unsigned iOS app for sideload tools, and checksums.
+Stable version tags publish the Arch package, an optional debug-symbol package, an AUR recipe archive, the signed Android APK, its certificate report, and signed SHA-256 checksums.
 This fork does not publish to AUR.
 
 On a Mac with Xcode and XcodeGen, test, build, and install the macOS app:

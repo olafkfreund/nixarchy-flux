@@ -39,15 +39,12 @@ f.lux also installs as `/Applications/Flux.app`.
 If `/Applications/Flux.app` does not have the bundle ID `org.omarchy.flux.mac`, the script stops and changes nothing.
 Add `--no-open` when you run the script directly to skip the last step.
 
-The `macos` job in `.github/workflows/build.yml` runs `swift test` and builds a universal Release app for each push to `master` and each release.
-Pull requests run no build.
-Each release attaches the same build as `flux-macos-VERSION.zip`.
+The `macos` job runs `swift test` and builds a universal Release app on untagged [Build workflow](https://github.com/olafkfreund/nixarchy-flux/actions/workflows/build.yml) runs.
+Download the `macos-app` artifact from a successful run to get `flux-macos.zip`, or build from source as described above.
 The window on the computer shows an update notice only for the Android app.
-To find a newer Mac app, check `https://github.com/olafkfreund/nixarchy-flux/releases`.
 Flux 0.10.1 and earlier use other ports, see [Pair a Mac](#pair-a-mac).
 A Mac app of 0.10.1 or earlier cannot connect to a newer `fluxd`, and a newer Mac app cannot connect to an earlier `fluxd`.
 Update the Mac app and `fluxd` together.
-For a build of a branch, download the `macos-app` artifact from the run to get `flux-macos.zip`.
 The app is signed ad hoc and not notarized, so Gatekeeper blocks the first start.
 To open it, remove the quarantine attribute:
 
