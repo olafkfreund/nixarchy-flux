@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 82
 spec: spec/2026-11-30-82-flux-reliability.md
 coders:
