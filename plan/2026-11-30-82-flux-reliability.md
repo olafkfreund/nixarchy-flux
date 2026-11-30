@@ -1,0 +1,38 @@
+---
+status: draft
+issue: 82
+spec: spec/2026-11-30-82-flux-reliability.md
+coders:
+  1: codex
+  2: codex
+  3: codex
+  4: manager
+  5: codex
+  6: manager
+reviewers:
+  - agy
+  - codex
+---
+
+# Flux reliability and companion implementation
+
+Preserve trusted delivery and on-disk state, ship existing call controls through supported surfaces, and add focused PR tests. Windows and Apple work is excluded.
+
+## Steps
+
+1. `cmd/fluxd/main.go`, `internal/ipc/ipc.go`, and daemon regression tests. Claim singleton ownership before startup changes shared state. Check both concurrent startup and normal restart. This is a prerequisite for safe outbox cleanup.
+2. `internal/core/outbox.go`, `storage.go`, `resume.go`, and matching tests. Preserve unmatched queue snapshots privately through repeated restarts and prevent automatic activation after a new pairing. Preserve explicit unpair cleanup. Isolate unreadable records, reclaim only identifiable orphan payloads, cap final archive names, and reconcile an interrupted verified publication against durable metadata and its digest. Test recovery and retry.
+3. `internal/core/clipboard.go`, `clipboard_test.go`, `telephony.go`, and `telephony_test.go`. Recheck current clipboard policy on queued sync writes while retaining generic text sharing. Keep media paused until all active calls finish, preserving the existing conservative disconnect behavior. Check the worker ordering and two phones with fake media.
+4. `cmd/flux/`, shared QML and client adapters, `docs/cli.md`, and call documentation. Add CLI and incoming-call controls using existing IPC and Android capability. Show observed state and handle incompatible, offline, denied, or ended calls. Display capability and permission cues in existing UI. Add a Qt file picker fallback when the helper is absent. Run CLI, offscreen QML and Android checks. Verify live handset transitions where available.
+5. `.github/workflows/`, test fixtures and `docs/development.md`. Add focused PR gates for Linux Go and Qt plus existing Android checks for relevant paths. Remove hard-coded system tool paths in NixOS tests. Run the full Go suite and QML checks. The assigned reviewer checks workflow scope and release isolation.
+6. `browser/`, `docs/browser.md` and the release guide as needed. Package Firefox with its existing extension ID and document permanent signed installation. Keep temporary installation for development. Prepare artifact and signature verification for the fork's first release. Record any signing access or physical-device verification that cannot be performed.
+
+Windows and Apple code, test workflows, and distribution are outside this change. Bluetooth LE remains deferred.
+
+## Tests
+
+Run `make build-go test vet`, the QML suite with the installed Qt runner, the existing Android unit/lint/build commands with an SDK, and browser packaging. Verify new cases with the focused tests added in the matching steps. Use temporary XDG paths for daemon tests.
+
+## Rollback
+
+Revert code by step. Preserve original and recovered transfer files when rolling back. Recovery changes must keep the existing on-disk records readable or retain unresolved records separately without sending them automatically.
