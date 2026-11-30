@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 84
 intent: intent/2026-11-30-84-linux-android-release.md
 ---
