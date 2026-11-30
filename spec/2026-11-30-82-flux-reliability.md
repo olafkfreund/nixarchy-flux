@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 82
 intent: intent/2026-11-30-82-flux-reliability.md
 ---
