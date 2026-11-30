@@ -69,20 +69,15 @@ The approval notification is time sensitive.
 Focus lets it through only with the time-sensitive entitlement, which the project does not set, because a free team may not be able to sign it.
 Without it, the notification still shows when no Focus is on.
 
-## Install a release with a sideload tool
+<a name="install-a-release-with-a-sideload-tool"></a>
 
-Each release attaches `flux-ios-VERSION.ipa`. The app in it has no signature.
-A sideload tool such as AltStore, SideStore, or Sideloadly signs it with your Apple ID and installs it.
-The limits of a free Apple ID in the table above also apply.
+## Update the iPhone app
+
+Build and install the current app from source using [Install on an iPhone](#install-on-an-iphone).
 The window on the computer shows an update notice only for the Android app.
-To find a newer iPhone app, check `https://github.com/olafkfreund/nixarchy-flux/releases`.
 Flux 0.10.1 and earlier use other ports, see [Pair an iPhone](#pair-an-iphone).
 An iPhone app of 0.10.1 or earlier cannot connect to a newer `fluxd`, and a newer iPhone app cannot connect to an earlier `fluxd`.
 Update the iPhone app and `fluxd` together.
-
-The share extension needs the App Group `group.org.omarchy.flux`.
-When the sideload tool cannot give the app this group, the share extension cannot queue files for the app.
-To use the share extension with your own team, build the app from Xcode as described above.
 
 ## Pair an iPhone
 

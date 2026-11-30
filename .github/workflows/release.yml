@@ -189,96 +189,10 @@ jobs:
           path: release/
           if-no-files-found: error
 
-  # The iOS app without signing, for sideload tools that sign it again with
-  # the Apple ID of the user. The build job does not build it for a release.
-  ipa:
-    needs: version
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      # The full history gives the tag that sets the app version.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/tags/${{ needs.version.outputs.tag }}
-          fetch-depth: 0
-          persist-credentials: false
-      # Xcode 26 by path, so that a new default Xcode on the runner does
-      # not change the build.
-      - name: Select Xcode 26
-        run: |
-          # The Xcode names have no spaces.
-          # shellcheck disable=SC2012
-          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
-          if [[ -z "$xcode" ]]; then echo "This runner has no Xcode 26" >&2; exit 1; fi
-          sudo xcode-select -s "$xcode"
-          xcodebuild -version
-      # A fixed XcodeGen release with a known checksum. build.yml has the
-      # same version.
-      - name: Install XcodeGen
-        env:
-          XCODEGEN_VERSION: '2.46.0'
-          XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
-        run: |
-          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/xcodegen.zip" \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Build the iOS app in Release for iPhones
-        run: make ios-release
-      - name: Verify and package the app
-        env:
-          VERSION: ${{ needs.version.outputs.name }}
-        run: |
-          app=ios/build/Build/Products/Release-iphoneos/Flux.app
-          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
-          if [[ "$version" != "$VERSION" ]]; then
-            echo "::error::The iOS app has version $version, not $VERSION."
-            exit 1
-          fi
-          mkdir -p release/Payload
-          cp -R "$app" release/Payload/
-          (cd release && zip -qry "flux-ios-$VERSION.ipa" Payload && rm -rf Payload)
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-release
-          path: release/
-          if-no-files-found: error
-
-  # The Windows app as 1 self-contained file with the version of the tag.
-  windows:
-    needs: version
-    runs-on: windows-2025
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/tags/${{ needs.version.outputs.tag }}
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: '10.0.x'
-      - name: Test FluxKit
-        run: |
-          dotnet restore windows/FluxKit.Tests --locked-mode
-          dotnet test windows/FluxKit.Tests -c Release --no-restore
-      - name: Build the Windows app
-        env:
-          VERSION: ${{ needs.version.outputs.name }}
-        run: |
-          dotnet publish windows/Flux -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true "-p:Version=$env:VERSION" -o publish
-          New-Item -ItemType Directory -Force release | Out-Null
-          Copy-Item publish/Flux.exe "release/flux-windows-$env:VERSION.exe"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-release
-          path: release/
-          if-no-files-found: error
-
   # Collects the release files, writes SHA256SUMS and the release notes, and
   # finds out whether the tag is the highest stable version.
   files:
-    needs: [version, build, apk-sign, ipa, windows]
+    needs: [version, build, apk-sign]
     runs-on: ubuntu-latest
     outputs:
       sums: ${{ steps.files.outputs.sums }}
@@ -302,18 +216,6 @@ jobs:
         with:
           name: android-release
           path: artifacts/android
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: macos-app
-          path: artifacts/macos
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ios-release
-          path: artifacts/ios
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: windows-release
-          path: artifacts/windows
       - name: Prepare release files
         id: files
         env:
@@ -321,12 +223,13 @@ jobs:
         run: |
           mkdir release
           find artifacts/arch -name '*.pkg.tar.zst' -exec cp {} release/ \;
-          cp artifacts/android/* release/
-          cp artifacts/macos/flux-macos.zip "release/flux-macos-$VERSION.zip"
-          cp "artifacts/ios/flux-ios-$VERSION.ipa" release/
-          cp "artifacts/windows/flux-windows-$VERSION.exe" release/
+          if ! compgen -G "release/omarchy-flux-$VERSION-*-x86_64.pkg.tar.zst" > /dev/null; then
+            echo "::error::The Arch package for $VERSION is missing."
+            exit 1
+          fi
+          cp "artifacts/android/flux-android-$VERSION.apk" artifacts/android/android-certificate.txt release/
           tar -czf "release/omarchy-flux-$VERSION-aur.tar.gz" -C artifacts/aur PKGBUILD .SRCINFO omarchy-flux.install
-          (cd release && sha256sum -- *.pkg.tar.zst *.apk *.zip *.ipa *.exe *-aur.tar.gz android-certificate.txt > SHA256SUMS)
+          (cd release && sha256sum -- *.pkg.tar.zst "flux-android-$VERSION.apk" *-aur.tar.gz android-certificate.txt > SHA256SUMS)
           echo "sums=$(base64 -w0 release/SHA256SUMS)" >> "$GITHUB_OUTPUT"
       # A patch tag on an earlier line, such as v0.6.1 after v0.7.0, does
       # not become the latest release, because fluxd and flux-cli update
