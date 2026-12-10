@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 89
 intent: intent/2026-12-10-89-android-notification-answer.md
 ---
@@ -62,10 +62,10 @@ Conflict resolutions (from the trial cherry-pick on `master`):
   (WP4), which the fork lacks. Keep the fork's line and add only
   `QuestionChangedNote(d.id, agent.pane)`.
 - `ui/AgentAnswerActivity.kt` and `docs/herdr.md`: upstream's text moved
-  between the commits. After the last pick, `AgentAnswerActivity.kt`,
-  `AgentNotice.kt` and `AgentDialogs.kt` must equal their blobs at
-  `ea8bb86` (checked with `git diff ea8bb86 -- <file>`; at review time
-  these equal `upstream/master`). `AgentAnswerActivity`
+  between the commits. After the last pick (before the hardening below),
+  `AgentAnswerActivity.kt`, `AgentNotice.kt` and `AgentDialogs.kt` equal
+  their blobs at `ea8bb86` (checked with `git diff ea8bb86 -- <file>`; at
+  review time these equal `upstream/master`). `AgentAnswerActivity`
   uses only `FluxCore.locked`, `FluxCore.device` and
   `HerdrSync.sendKeys`/`sendPrompt`, which the fork has.
 - `docs/herdr.md`: the picks edit upstream text that came from `666f722`
@@ -73,6 +73,60 @@ Conflict resolutions (from the trial cherry-pick on `master`):
   **Notifications** section gets upstream's notification-answer passage
   as it reads at `ea8bb86` (the actions, the checks before a send, the
   changed-question line, Android 10/11). The fork's other text stays.
+
+### Hardening on top of upstream
+
+The diff review of the port (Codex, PR #93) found gaps in upstream's answer
+path. The fork fixes them in its own commits after the picks, so the
+upstream picks stay readable. Each fix fails closed: when Flux cannot be
+sure, it sends nothing and the notification stays (or the thread opens).
+
+- **H1. Bind an action to its dialog** (`core/Android.kt`
+  `agentAction`): the answer intent's identifier includes the dialog ID,
+  so a repost for a new question makes a new `PendingIntent` instead of
+  rewriting the extras of the old one (`FLAG_UPDATE_CURRENT`). A tap on
+  an old action keeps the old ID and fails the check.
+- **H2. No Reply without an identifiable question** (`core/AgentNotice.kt`,
+  `core/AgentDialogs.kt` `replyMatches`): a dialog with no choices and an
+  empty question gets no Reply action, and `replyMatches` requires a
+  non-empty question. Prompts without a question line otherwise all get
+  the same ID.
+- **H3. Check the lock again just before sending**
+  (`ui/AgentAnswerActivity.kt`): on Android 12+, if the keyguard is locked
+  when the read returns, Flux sends nothing.
+- **H4. Late answers do not count** (`DialogBook`): the wait records a
+  deadline from `io.now()` when it starts; an output that arrives after
+  it gives null, even when the timer has not run yet.
+- **H5. Only a numbered read authorizes an answer** (`DialogBook.onOutput`):
+  an output without the read's request number no longer matches the
+  wait. The fork's `fluxd` returns the number on every read
+  (`internal/core/herdr.go:1084`), so a phone paired to it loses nothing.
+- **H6. Never verify against the review diff** (`DialogBook.peek`,
+  `onScreenOutput`): a shared screen read counts only when its view is
+  `ansi`; when the open screen shows the review diff, the read gives null
+  and the thread opens.
+- **H7. One answer per dialog** (`AgentDialogs`): an answer claims
+  device, pane and dialog ID before its read; a second tap while it runs
+  sends nothing. The claim ends when the answer ends.
+- **H8. The notification goes when the agent moves on**
+  (`AgentAnswerActivity.done`): Flux no longer removes the notification
+  when the send is only queued. The existing clear on a status change
+  (`AgentAlert.Clear`) removes it once the agent stops waiting; a send
+  that fails leaves it, so the user can try again.
+- **H9. The changed line only for a changed question**
+  (`AgentAnswerActivity`): the thread shows "The question changed. Pick
+  again." only when the read found a dialog with a different ID, not
+  when the agent stopped waiting or replies were turned off. A pure
+  function `changedQuestion(d, dialogId)` decides it.
+- **H10. Debug samples cannot reach a real pane**
+  (`core/DebugAgentNotice.kt`): the sample notifications use a device ID
+  that no paired computer has, so their actions open the thread and send
+  nothing.
+
+Not fixed here: an answer typed on the desktop between the phone's read
+and its send. The in-app dock has the same gap, and closing it needs
+`fluxd` to check the dialog before it types (a new protocol field and a
+dialog parser in Go). It goes to a new issue for both paths.
 
 Nothing changes in the approval code, `ApproveActivity`, Fingerprint first
 (#68), `fluxd`, `internal/proto`, the desktop apps or iOS. The herdr `read`
@@ -88,6 +142,13 @@ the port sends already exists in `fluxd`.
   of scope (WP5, WP9, WP15-18) and changes the fork's screens.
 - **Port WP6 (open the fingerprint check at once):** dropped by the owner;
   the fork keeps Fingerprint first.
+- **Merge the port as upstream has it and fix later:** the answer path
+  types into a terminal whose agent can run commands; the gaps H1-H7 can
+  send an answer to a question the user did not see.
+- **Close the desktop-answer race in this issue:** needs `fluxd` and
+  protocol changes for both the dock and the notification; separate issue.
+- **Disable the answer when `fluxd` cannot check the dialog:** that is
+  every `fluxd` today, so it would drop the feature.
 
 ## Risks
 
@@ -103,6 +164,11 @@ the port sends already exists in `fluxd`.
   the feature is on the phone only.
 - **Android 10/11:** actions only open the thread (O3), so no answer is
   sent without unlock there either.
+- **Hardening drifts from upstream:** later upstream fixes no longer apply
+  cleanly to these three files. The hardening commits are separate and
+  each names its finding, so a later sync can compare.
+- **H8:** the notification stays a few seconds after a sent answer, until
+  the status update clears it.
 
 ## Verification
 
@@ -122,6 +188,16 @@ the port sends already exists in `fluxd`.
   locked; input after unlock; nothing sent and the thread opens when the
   unlock is cancelled; the changed-question line when the question
   changed first. Issue #89 stays open until then.
+- Hardening: new unit tests in CI: `AgentDialogsTest` for H4 (an output
+  after the deadline gives null with the timer not run), H5 (an output
+  without the request number does not finish the wait), H6 (a diff view
+  screen output gives null), H7 (a second claim of the same dialog fails
+  until the first ends); `AgentNoticeTest` for H2 (no Reply for an empty
+  question; `replyMatches` false for it) and H9 (`changedQuestion`). H1,
+  H3, H8 and H10 are Android framework calls with no JVM test: code
+  review, and the owner's device check after merge (an old action after
+  a new question; lock during the read; a failed send keeps the
+  notification; a sample action sends nothing).
 - O3: `AgentNoticeTest.androidTenAndElevenOpenTheThread`. Unlock before
   sending (O2) has no unit test; it is the owner's device check.
 - O4: `check-android.yml` passes on the PR (unit tests, lint, debug build);
