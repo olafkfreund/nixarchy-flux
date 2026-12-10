@@ -357,6 +357,8 @@ protocol or data change, so an older or newer desktop is unaffected.
 - 10: AgentAnswerActivity.kt: `proceed` claims (null → open thread, no send); `lockedNow()` before `sendKeys` and `sendPrompt` → `stop()` (release, finish, no send); `done` and `openThread` no longer cancel the notification; `openThread` and `stop` release the claim, a send keeps it; `changedQuestion(d, dialogId, ready)` on every changed path
 - 10: `git grep -n cancelAgent -- android/app/src/main/java/org/omarchy/flux/ui/AgentAnswerActivity.kt` → exit 1 (no match); `git grep -n -e "changed = d != null" -e "changed = true" -- <same file>` → exit 1
 - 10 red: `git grep -n cancelAgent b9119ae -- android/app/src/main/java/org/omarchy/flux/ui/AgentAnswerActivity.kt` → 2 matches (the notification went on a queued send and on every thread open)
+- 11: `git grep -n setIdentifier -- android/app/src/main/java/org/omarchy/flux/core/Android.kt` → `460: .setIdentifier("$deviceId|$pane|${a.kind}|${a.key}|$dialogId")`; DebugAgentNotice.kt posts for `SAMPLE_DEVICE = "flux-sample"`, `show(context, computer, kind)`; MainActivity.kt:503 drops `d.id`
+- 11 red: `git show b9119ae:android/app/src/main/java/org/omarchy/flux/core/Android.kt | grep -n 'setIdentifier("$deviceId|$pane|${a.kind}|${a.key}")'` → the identity had no dialog ID
 
 ## Review triage
 

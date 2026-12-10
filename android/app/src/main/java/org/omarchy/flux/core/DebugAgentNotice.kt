@@ -7,9 +7,9 @@ import android.os.Build
  * Debug builds only: posts a sample agent notification for a screenshot.
  * `notify:agent` has 3 choices, `notify:agent-reply` has a question with
  * free text, `notify:agent-four` has 4 choices, and
- * `notify:agent-readonly` has 3 choices with Agent control off. The
- * actions of a sample notification find no computer to answer, so they open
- * the thread.
+ * `notify:agent-readonly` has 3 choices with Agent control off. A sample
+ * notification is for [SAMPLE_DEVICE], which no computer has, so its
+ * actions send nothing and open the app without a thread.
  */
 object DebugAgentNotice {
     private val agent = HerdrAgent("w2:p1", "codex", AgentStatus.Blocked, "Run the database migration", "billing", "billing")
@@ -32,9 +32,12 @@ object DebugAgentNotice {
         return parseDialog(HerdrOutput("w2:p1", loading = false, lines = termLines(text)), System.currentTimeMillis())
     }
 
-    fun show(context: Context, deviceId: String, computer: String, kind: String) {
+    /** Not a valid device ID, so no paired computer has it: a sample action sends nothing. */
+    const val SAMPLE_DEVICE = "flux-sample"
+
+    fun show(context: Context, computer: String, kind: String) {
         val d = dialog(kind) ?: return
         val notice = agentNotice(agent, d, control = kind != "agent-readonly", sdk = Build.VERSION.SDK_INT)
-        Android.showAgent(context, deviceId, computer, agent, notice)
+        Android.showAgent(context, SAMPLE_DEVICE, computer, agent, notice)
     }
 }

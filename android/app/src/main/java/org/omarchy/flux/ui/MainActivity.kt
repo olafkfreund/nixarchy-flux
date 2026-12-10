@@ -500,7 +500,7 @@ fun FluxRoot(activity: MainActivity) {
             StreamKind.fromKey(page.substringAfter(':'))?.let { StreamRequests.debugShow(activity, d.id, d.name, it, notification = !ask) }
         }
         // "notify:agent", "notify:agent-reply", "notify:agent-four", and "notify:agent-readonly" post a sample agent notification.
-        if (page.startsWith(NOTIFY_PAGE) && d != null) org.omarchy.flux.core.DebugAgentNotice.show(activity, d.id, d.name, page.substringAfter(':'))
+        if (page.startsWith(NOTIFY_PAGE) && d != null) org.omarchy.flux.core.DebugAgentNotice.show(activity, d.name, page.substringAfter(':'))
         // "agent:<pane>@changed" shows the thread with the line of a notification answer that found a new question.
         if (request.endsWith("@changed") && page.startsWith(AGENT_PAGE) && d != null) {
             org.omarchy.flux.core.QuestionChanged.show(d.id, page.removePrefix(AGENT_PAGE))

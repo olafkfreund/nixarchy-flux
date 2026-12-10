@@ -456,7 +456,8 @@ object Android {
             builder = NotificationCompat.Action.Builder(0, a.label, pi)
         } else {
             val intent = Intent(context, AgentAnswerActivity::class.java)
-                .setIdentifier("$deviceId|$pane|${a.kind}|${a.key}")
+                // The dialog is part of the identity, so a repost for a new question cannot rewrite the extras of an old action.
+                .setIdentifier("$deviceId|$pane|${a.kind}|${a.key}|$dialogId")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY)
                 .putExtra(AgentAnswerActivity.EXTRA_DEVICE, deviceId)
                 .putExtra(AgentAnswerActivity.EXTRA_PANE, pane)
