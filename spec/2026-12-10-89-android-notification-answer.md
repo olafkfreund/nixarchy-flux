@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 89
 intent: intent/2026-12-10-89-android-notification-answer.md
 ---
@@ -120,8 +120,8 @@ sure, it sends nothing and the notification stays (or the thread opens).
   function `changedQuestion(d, dialogId)` decides it.
 - **H10. Debug samples cannot reach a real pane**
   (`core/DebugAgentNotice.kt`): the sample notifications use a device ID
-  that no paired computer has, so their actions open the thread and send
-  nothing.
+  that no paired computer has, so their actions send nothing (the app
+  opens, without a thread, since the ID is not paired).
 
 Not fixed here: an answer typed on the desktop between the phone's read
 and its send. The in-app dock has the same gap, and closing it needs
