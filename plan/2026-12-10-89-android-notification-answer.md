@@ -359,6 +359,8 @@ protocol or data change, so an older or newer desktop is unaffected.
 - 10 red: `git grep -n cancelAgent b9119ae -- android/app/src/main/java/org/omarchy/flux/ui/AgentAnswerActivity.kt` → 2 matches (the notification went on a queued send and on every thread open)
 - 11: `git grep -n setIdentifier -- android/app/src/main/java/org/omarchy/flux/core/Android.kt` → `460: .setIdentifier("$deviceId|$pane|${a.kind}|${a.key}|$dialogId")`; DebugAgentNotice.kt posts for `SAMPLE_DEVICE = "flux-sample"`, `show(context, computer, kind)`; MainActivity.kt:503 drops `d.id`
 - 11 red: `git show b9119ae:android/app/src/main/java/org/omarchy/flux/core/Android.kt | grep -n 'setIdentifier("$deviceId|$pane|${a.kind}|${a.key}")'` → the identity had no dialog ID
+- 13: `gh issue create` → https://github.com/olafkfreund/nixarchy-flux/issues/95 (Check the dialog in fluxd before typing an answer)
+- 12: `git diff -U0 docs/herdr.md` → hunks at 287 and 299-307, inside `### Answer from the notification` (278) before `## Home screen widget` (313): no Reply without a question line, numbered reads only, lock re-check, the read-time limit with a link to #95, one answer per question, the notification stays until the agent stops waiting
 
 ## Review triage
 

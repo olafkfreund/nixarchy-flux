@@ -284,6 +284,7 @@ To answer, tap an action:
 - A question with 2 or 3 numbered choices gets 1 action for each choice. A tap sends the number of the choice. A long label is cut at 24 characters.
 - A question with 4 numbered choices or more has no action. A tap on the notification opens the thread.
 - A question with no numbered choices gets a **Reply** action. A tap opens a text field in the notification. The text goes to the input of the agent, as **Send** in the dock does.
+- A prompt with no numbered choices and no question line has no action, because Flux cannot tell it from the next prompt. A tap on the notification opens the thread.
 
 Android 12 and later asks for the unlock of the phone before Flux sends.
 Flux sends nothing until the unlock succeeds.
@@ -295,7 +296,15 @@ Before Flux sends, it reads the agent again.
 When the question changed since the notification, Flux sends nothing. This holds for a choice and for **Reply**.
 It opens the thread with the current choices and the line `The question changed. Pick again.`
 When the link is closed or the read takes more than 3 seconds, Flux also sends nothing and opens the thread.
-After a sent answer, Flux removes the notification.
+Only the answer to Flux's own read counts: a computer whose `fluxd` sends no request numbers gets no answer from a notification.
+When the phone is locked again before the send, Flux sends nothing.
+
+Flux checks the question when it reads the agent.
+An answer typed on the computer in the moment between that read and the send is not caught. See [issue #95](https://github.com/olafkfreund/nixarchy-flux/issues/95).
+
+Each question takes 1 answer from the notification.
+A second tap while an answer runs, or after it was sent, opens the thread and sends nothing.
+The notification stays until the agent stops waiting, so a send that failed leaves it in place.
 
 When replies are off on the computer, the notification has no action.
 Its text ends with `Read only`.
