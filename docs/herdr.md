@@ -275,6 +275,32 @@ To turn off a notification type, use the **Agent needs input** or **Agent finish
 The switches apply to all computers.
 Android also lists the two types as the **Agents that need input** and **Agents that finish** channels.
 
+### Answer from the notification
+
+When replies are on for the computer (`herdr_control = true`, see [Answer an agent](#answer-an-agent)), Flux for Android adds actions to the notification of a blocked agent.
+The notification shows the question line.
+To answer, tap an action:
+
+- A question with 2 or 3 numbered choices gets 1 action for each choice. A tap sends the number of the choice. A long label is cut at 24 characters.
+- A question with 4 numbered choices or more has no action. A tap on the notification opens the thread.
+- A question with no numbered choices gets a **Reply** action. A tap opens a text field in the notification. The text goes to the input of the agent, as **Send** in the dock does.
+
+Android 12 and later asks for the unlock of the phone before Flux sends.
+Flux sends nothing until the unlock succeeds.
+When the phone is still locked after the action starts, Flux asks Android to dismiss the lock screen and sends only after the dismiss succeeds.
+When you cancel the dismiss or it fails, Flux sends nothing and opens the thread.
+On Android 10 and 11, each action opens the thread after the unlock and sends nothing by itself.
+
+Before Flux sends, it reads the agent again.
+When the question changed since the notification, Flux sends nothing. This holds for a choice and for **Reply**.
+It opens the thread with the current choices and the line `The question changed. Pick again.`
+When the link is closed or the read takes more than 3 seconds, Flux also sends nothing and opens the thread.
+After a sent answer, Flux removes the notification.
+
+When replies are off on the computer, the notification has no action.
+Its text ends with `Read only`.
+See [Access and privacy](#access-and-privacy) for who can answer from a notification.
+
 ## Home screen widget
 
 Flux for Android has an **Agents** widget for the home screen.
