@@ -532,7 +532,8 @@ With the updated Android app, the phone also reports its own Do Not Disturb stat
 When **Sync Do Not Disturb** is off on the phone or Android has not granted Do Not Disturb access, `on` is `null`.
 Local IPC clients can set Do Not Disturb on one phone with `dnd.set`, which requires the updated Android app and does not change the computer or other phones.
 
-The desktop reads the Omarchy shell notification state every two seconds.
+The desktop asks the Omarchy shell for the notification state every two seconds.
+It runs `omarchy-shell notifications isDnd`.
 Without the Omarchy shell, it uses mako's `do-not-disturb` mode.
 The daemon log identifies the selected service.
 
