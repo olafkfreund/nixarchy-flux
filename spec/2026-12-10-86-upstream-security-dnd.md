@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 86
 intent: intent/2026-12-10-86-upstream-security-dnd.md
 ---
@@ -70,8 +70,9 @@ So O1 is already true, and O2 needs only the log line format.
 
 ## Verification
 
-- O1: no change. Proven by `go test ./internal/ipc -run Buffer` on the
-  existing test from `2ca5aa1`.
+- O1: no change to `ipc.go`. Add upstream's `TestWriterCapsSendBuffer`
+  (it reads `SO_SNDBUF` after `newWriter`), so the cap from `2ca5aa1` has a
+  test; the existing `TestSlowClientDoesNotBlock` covers the dropped client.
 - O2: `go test ./internal/core -run Link` passes, and `flux-cli doctor`
   still prints the herdr-core line when herdr-core runs.
 - O3: `go test ./internal/desktop` passes. On this machine,
@@ -79,6 +80,8 @@ So O1 is already true, and O2 needs only the log line format.
   one poll (2 s), and `setDnd off` makes it report off.
 - O4: `go test ./cmd/flux ./internal/approve` passes, including the Nix
   `serviceLine` case. The helper prints the reason before the password
-  prompt when there is no key file.
+  prompt when fluxd refuses or does not answer the request, and prints
+  nothing when there is no key file, for sshd, for another user, or when
+  the PAM caller stops (also while the first request is still open).
 - O5: `go vet ./...`, `go test ./...` and the Qt view tests from
   `docs/development.md` pass.
