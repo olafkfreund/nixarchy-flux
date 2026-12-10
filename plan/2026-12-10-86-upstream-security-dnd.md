@@ -245,6 +245,6 @@ Revert the merge commit of the PR. No config, data or protocol changes.
 - codex-diff r1: 5 findings
 - codex-diff r1 F1 cancel before the first RPC (failed dial) still prints "fluxd does not answer" => fixed (Run print guard on context.Canceled, TestHelperPrintsNothingWhenTheCallerStopsBeforeFluxd)
 - codex-diff r1 F2 fluxd "unsupported" (phone without approvals) mapped to "not paired or not connected" => fixed (reasonUpdate, test row, docs/approve.md row)
-- codex-diff r1 F3 Android approval tests not run, and the Android PR check does not trigger for this diff => deferred: #86 owner decision; no android/ or internal/proto/ file changes, so the Kotlin approval tests see the same code as master
-- codex-diff r1 F4 O3 checked by DND.Set/Get on the real shell, not through the branch daemon and a phone => deferred: #86 owner decision; fluxd's poll path is unchanged by this plan
+- codex-diff r1 F3 Android approval tests not run, and the Android PR check does not trigger for this diff => deferred: #86 owner accepted; no android/ or internal/proto/ change, and the Build workflow on the master push runs :app:testDebugUnitTest (a manual dispatch would also run the macOS and iOS jobs)
+- codex-diff r1 F4 O3 checked by DND.Set/Get on the real shell, not through the branch daemon and a phone => rejected: owner accepted the live DND.Set/Get check on this host; fluxd's poll path is unchanged and a daemon run would restart the owner's fluxd
 - codex-diff r1 F5 cancel tests used a 200 ms sleep to pick the RPC in flight => fixed (fake fluxd seen channel; both cancel tests cancel on the target call)
