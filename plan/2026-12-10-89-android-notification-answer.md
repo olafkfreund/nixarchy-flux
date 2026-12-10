@@ -383,6 +383,10 @@ protocol or data change, so an older or newer desktop is unaffected.
 
 ## Review triage
 
+- codex-diff r4: 1 finding
+- codex-diff r4 F1 a wait forgotten between its install and its screen read can replace a newer wait's screen request, so the newer tap times out => rejected: it fails closed (the tap opens the thread and sends nothing), needs forget to land inside a few microseconds of a tap, and a fix would put the book monitor inside the core lock
+- 14: `gh run view 48584934963` (on 602bc61) → success
+
 - codex-diff r3: 2 findings
 - codex-diff r3 F1 [blocker] an older screen read answering before the fresh one is registered settles the wait => fixed (Deviations: the wait keeps its own screen request number)
 - codex-diff r3 F2 [blocker] forget leaves the read in flight, so a new claim can join the old question's read => fixed (Deviations: forget ends the wait with null)
