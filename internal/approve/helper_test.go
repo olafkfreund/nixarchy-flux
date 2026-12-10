@@ -28,6 +28,8 @@ type fakeFluxd struct {
 	// holdRequest, when set, leaves approve.request without an answer.
 	holdRequest bool
 	timeout     int
+	// seen, when set, gets the method of each call as it arrives.
+	seen chan string
 	// cancels gets the ID of each approve.cancel.
 	cancels chan string
 }
@@ -75,6 +77,12 @@ func (f *fakeFluxd) serve(c net.Conn) {
 		}
 		if json.Unmarshal(s.Bytes(), &req) != nil {
 			return
+		}
+		if f.seen != nil {
+			select {
+			case f.seen <- req.Method:
+			default:
+			}
 		}
 		reply := map[string]any{"id": req.ID}
 		switch req.Method {

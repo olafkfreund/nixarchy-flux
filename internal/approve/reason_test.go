@@ -60,6 +60,10 @@ func TestHelperPrintsTheReason(t *testing.T) {
 			f.startErr = map[string]any{"code": "not_paired", "message": "Pixel 8 is not paired"}
 			return helperOptions(t, key, f.path, &bytes.Buffer{})
 		}, reasonPhone},
+		{"phone without approvals", func(t *testing.T, ph *phone, key string, f *fakeFluxd) Options {
+			f.startErr = map[string]any{"code": "unsupported", "message": "Update Flux on Pixel 8 to approve sudo"}
+			return helperOptions(t, key, f.path, &bytes.Buffer{})
+		}, reasonUpdate},
 		{"another approval waits", func(t *testing.T, ph *phone, key string, f *fakeFluxd) Options {
 			f.startErr = map[string]any{"code": "busy", "message": "Another request waits for this phone"}
 			return helperOptions(t, key, f.path, &bytes.Buffer{})
@@ -146,21 +150,15 @@ func TestHelperPrintsNothingForSilentRows(t *testing.T) {
 	cases := []struct {
 		name  string
 		setup func(o *Options)
-		ctx   func() (context.Context, func())
+		// stops cancels the run once fluxd gets approve.wait.
+		stops bool
 	}{
-		{"no key file", func(o *Options) { o.KeyPath = filepath.Join(t.TempDir(), "none.pub") }, nil},
-		{"sshd", func(o *Options) { o.Service = "sshd" }, nil},
-		{"targetpw", func(o *Options) { o.RUser = "bob"; o.UserUID = 1000 }, nil},
-		{"a caller of another user", func(o *Options) { o.CallerUID = 1001; o.UserUID = 1000 }, nil},
-		{"polkit without a setuid helper", func(o *Options) { o.Service = "polkit-1"; o.CallerUID = 0; o.UserUID = 1000 }, nil},
-		{"the PAM caller stops", func(o *Options) {}, func() (context.Context, func()) {
-			ctx, stop := context.WithCancel(context.Background())
-			go func() {
-				time.Sleep(200 * time.Millisecond)
-				stop()
-			}()
-			return ctx, stop
-		}},
+		{"no key file", func(o *Options) { o.KeyPath = filepath.Join(t.TempDir(), "none.pub") }, false},
+		{"sshd", func(o *Options) { o.Service = "sshd" }, false},
+		{"targetpw", func(o *Options) { o.RUser = "bob"; o.UserUID = 1000 }, false},
+		{"a caller of another user", func(o *Options) { o.CallerUID = 1001; o.UserUID = 1000 }, false},
+		{"polkit without a setuid helper", func(o *Options) { o.Service = "polkit-1"; o.CallerUID = 0; o.UserUID = 1000 }, false},
+		{"the PAM caller stops", func(o *Options) {}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -169,11 +167,18 @@ func TestHelperPrintsNothingForSilentRows(t *testing.T) {
 			var out bytes.Buffer
 			o := helperOptions(t, key, f.path, &out)
 			c.setup(&o)
-			ctx := context.Background()
-			if c.ctx != nil {
-				var stop func()
-				ctx, stop = c.ctx()
-				defer stop()
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			if c.stops {
+				f.seen = make(chan string, 4)
+				go func() {
+					for m := range f.seen {
+						if m == "approve.wait" {
+							stop()
+							return
+						}
+					}
+				}()
 			}
 			err := Run(ctx, o)
 			if err == nil {
@@ -186,7 +191,7 @@ func TestHelperPrintsNothingForSilentRows(t *testing.T) {
 			// request, only the line that tells the user to look at the phone
 			// shows, and no reason follows it.
 			want := ""
-			if c.ctx != nil {
+			if c.stops {
 				want = "Approve on Pixel 8 for terminal /dev/pts/3, or wait for the password prompt.\n"
 			}
 			if out.String() != want {
@@ -203,13 +208,18 @@ func TestHelperPrintsNothingWhenTheCallerStopsEarly(t *testing.T) {
 	key := writeTestKey(t, ph)
 	f := newFakeFluxd(t)
 	f.holdRequest = true
+	f.seen = make(chan string, 4)
 	var out bytes.Buffer
 	o := helperOptions(t, key, f.path, &out)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go func() {
-		time.Sleep(200 * time.Millisecond)
-		stop()
+		for m := range f.seen {
+			if m == "approve.request" {
+				stop()
+				return
+			}
+		}
 	}()
 	err := Run(ctx, o)
 	if err == nil {
@@ -220,6 +230,42 @@ func TestHelperPrintsNothingWhenTheCallerStopsEarly(t *testing.T) {
 	}
 	if out.String() != "" {
 		t.Fatalf("the helper printed %q, want nothing", out.String())
+	}
+}
+
+// A PAM caller that stops before the helper reaches fluxd gets no reason
+// line either, also when the socket does not answer.
+func TestHelperPrintsNothingWhenTheCallerStopsBeforeFluxd(t *testing.T) {
+	ph := newPhone(t)
+	key := writeTestKey(t, ph)
+	var out bytes.Buffer
+	o := helperOptions(t, key, filepath.Join(t.TempDir(), "none.sock"), &out)
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	if err := Run(ctx, o); err == nil {
+		t.Fatal("want an error")
+	}
+	if out.String() != "" {
+		t.Fatalf("the helper printed %q, want nothing", out.String())
+	}
+}
+
+// The end of the helper's own time is not a stopped caller: the helper
+// still prints the timeout line.
+func TestHelperPrintsTheTimeoutAtItsDeadline(t *testing.T) {
+	ph := newPhone(t)
+	key := writeTestKey(t, ph)
+	f := newFakeFluxd(t)
+	f.answer = func(map[string]any) (map[string]any, map[string]any) { return nil, nil }
+	var out bytes.Buffer
+	o := helperOptions(t, key, f.path, &out)
+	ctx, stop := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer stop()
+	if err := Run(ctx, o); err == nil {
+		t.Fatal("want an error")
+	}
+	if !strings.HasSuffix(out.String(), reasonTimeout+"\n") {
+		t.Fatalf("the helper printed %q, want the timeout line last", out.String())
 	}
 }
 

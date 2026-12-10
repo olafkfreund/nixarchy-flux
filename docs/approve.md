@@ -425,6 +425,7 @@ line, and a test checks each row.
 | A key file that fails a check | The helper stops at once | `The key file of the phone is not safe, so the helper does not use it. Run: flux-cli approve status` |
 | `fluxd` does not run, the peer is another user, or `fluxd` stops answering | The helper stops at once | `fluxd does not answer, so the phone cannot get the request. Run: flux-cli doctor` |
 | The phone is not paired or not connected | The helper stops at once | `The phone is not paired or not connected.` |
+| The phone runs a Flux without approvals | `fluxd` refuses the request | `Update Flux on the phone to approve.` |
 | Another approval waits for the same phone | `fluxd` refuses the request | `Another approval waits for the phone.` |
 | The user denies on the phone | The helper stops | `The request was denied on the phone.` |
 | No answer in time | The helper stops, and `fluxd` cancels the request on the phone | `The phone did not answer in time.` |
@@ -437,7 +438,7 @@ line, and a test checks each row.
 | The service is `sshd` | The helper stops at once | None |
 | Another user asks, for example with the sudoers option `targetpw` | The helper stops at once | None |
 | `polkit-1` without a setuid `polkit-agent-helper-1` | The helper stops at once. `flux-cli approve enable polkit-1` refuses this service | None. This is a request of another user, because the helper cannot see who asks. `flux-cli doctor` shows the `polkit-1` line of `flux-cli approve status` |
-| The PAM caller stops, for example when the user closes the terminal or kills `sudo` | The helper gets `SIGTERM` and ends the request. `fluxd` also ends a request when the connection of its helper closes, and it closes the request on the phone | None, also when the caller stops before `fluxd` started the request |
+| The PAM caller stops, for example when the user closes the terminal or kills `sudo` | The helper gets `SIGTERM` and ends the request. `fluxd` also ends a request when the connection of its helper closes, and it closes the request on the phone | None, at any step, also before the helper reaches `fluxd` |
 
 The line comes after the line of step 7 of the approval flow when the
 helper asked the phone, and before the password prompt.

@@ -14,6 +14,7 @@ const (
 	reasonKeyFile     = "The key file of the phone is not safe, so the helper does not use it. Run: flux-cli approve status"
 	reasonFluxd       = "fluxd does not answer, so the phone cannot get the request. Run: flux-cli doctor"
 	reasonPhone       = "The phone is not paired or not connected."
+	reasonUpdate      = "Update Flux on the phone to approve."
 	reasonBusy        = "Another approval waits for the phone."
 	reasonDenied      = "The request was denied on the phone."
 	reasonTimeout     = "The phone did not answer in time."
@@ -67,8 +68,11 @@ func startReason(err error) error {
 		switch re.Code {
 		case "busy":
 			return withReason(reasonBusy, err)
-		case "offline", "not_paired", "unsupported", "not_found":
+		case "offline", "not_paired", "not_found":
 			return withReason(reasonPhone, err)
+		case "unsupported":
+			// fluxd sends this for a connected phone that cannot approve.
+			return withReason(reasonUpdate, err)
 		}
 	}
 	return withReason(reasonFluxd, err)

@@ -147,8 +147,9 @@ func Run(ctx context.Context, o Options) error {
 	o.defaults()
 	err := run(ctx, o)
 	// Reason gives a line for a fallback to the password, and nothing for
-	// the 4 silent rows of the failure table in docs/approve.md.
-	if line := Reason(err); line != "" {
+	// the 4 silent rows of the failure table in docs/approve.md. A PAM
+	// caller that stopped gets no line, whatever step failed.
+	if line := Reason(err); line != "" && !errors.Is(ctx.Err(), context.Canceled) {
 		fmt.Fprintln(o.Out, line)
 	}
 	return err

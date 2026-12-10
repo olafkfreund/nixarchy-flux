@@ -206,6 +206,7 @@ Revert the merge commit of the PR. No config, data or protocol changes.
 - Step 3: the Android approval tests (`./gradlew testDebugUnitTest --tests '*Approve*'`) could not run here: no Android SDK on this host ("SDK location not found"). Step 3 changes no Android file; CI's Android job runs them.
 - Tests: the manual DnD check did not restart the user's running `fluxd` with a phone. A throwaway test (deleted after the run) called the branch `DND.Set` and `DND.Get` against the real Omarchy shell on this host and restored the original state (off). The `fluxd` poll-to-phone path is unchanged by this plan.
 - Tests: `make test-gui` needs `QML_IMPORT_PATH` and `QT_PLUGIN_PATH` from the Nix `qtdeclarative` besides `QMLTESTRUNNER` on this host.
+- Step 3 (after diff review): two more fixes on top of upstream bc13430 in `internal/approve`, beyond the one the plan named. `Run` prints no reason when the PAM caller cancelled, at any step (a failed `dial` after cancel printed "fluxd does not answer"); a helper deadline still prints the timeout line. fluxd's `unsupported` (a connected phone without approvals) gets its own fixed line, "Update Flux on the phone to approve.", instead of "not paired or not connected"; a row is added to the table in `docs/approve.md`. The cancel tests now cancel when the fake fluxd gets the target call, not after a 200 ms sleep.
 
 ## Evidence
 
@@ -220,6 +221,9 @@ Revert the merge commit of the PR. No config, data or protocol changes.
 - 3: `flux-nix approve status` (branch build, packager=nix) → "sudo does not ask the phone. To turn it on, set services.flux.approve.services in NixOS." and "polkit-1 cannot ask the phone: polkit-1 is not supported on Nix"
 - 3: `flux-nix doctor` → "- polkit-1 cannot ask the phone: polkit-1 is not supported on Nix", no "not installed" line
 - O4: internal/approve/reason_test.go
+- 3 red: `go test ./internal/approve -run 'PrintsTheReason|CallerStopsBeforeFluxd'` (before the review fixes) → FAIL phone_without_approvals: output "The phone is not paired or not connected.", and CallerStopsBeforeFluxd printed "fluxd does not answer ..."
+- 3: `go test -race -count=3 ./internal/approve` → ok flux/internal/approve
+- O5: `make test vet` (after the review fixes) → exit 0
 - 4: `go test ./internal/ipc -run 'WriterCapsSendBuffer|SlowClient' -v` → PASS TestSlowClientDoesNotBlock, PASS TestWriterCapsSendBuffer
 - 4: mutation `sendBuffer = 4 << 20` → FAIL ipc_test.go:520: send buffer is 8388608 bytes, want 131072 or less (reverted)
 - O1: `go test ./internal/ipc` → ok flux/internal/ipc
@@ -238,3 +242,9 @@ Revert the merge commit of the PR. No config, data or protocol changes.
 - codex-plan r1 F5 manual Nix checks use the installed CLI, doctor test fed a literal error => fixed (step 3 builds to an explicit path, tests use packager=nix and serviceUnsupported)
 - codex-plan r1 F6 Android approval tests missing, Qt runner path is Arch-only => fixed (step 3 verify and Tests)
 - codex-plan r1 F7 step 1 undercounts files and misses doc examples => fixed (step 1 tier standard, docs/tailscale.md and docs/zerotier.md added)
+- codex-diff r1: 5 findings
+- codex-diff r1 F1 cancel before the first RPC (failed dial) still prints "fluxd does not answer" => fixed (Run print guard on context.Canceled, TestHelperPrintsNothingWhenTheCallerStopsBeforeFluxd)
+- codex-diff r1 F2 fluxd "unsupported" (phone without approvals) mapped to "not paired or not connected" => fixed (reasonUpdate, test row, docs/approve.md row)
+- codex-diff r1 F3 Android approval tests not run, and the Android PR check does not trigger for this diff => deferred: #86 owner decision; no android/ or internal/proto/ file changes, so the Kotlin approval tests see the same code as master
+- codex-diff r1 F4 O3 checked by DND.Set/Get on the real shell, not through the branch daemon and a phone => deferred: #86 owner decision; fluxd's poll path is unchanged by this plan
+- codex-diff r1 F5 cancel tests used a 200 ms sleep to pick the RPC in flight => fixed (fake fluxd seen channel; both cancel tests cancel on the target call)
