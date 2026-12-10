@@ -122,6 +122,8 @@ Nothing else depends on the workflow.
 - 3: `nix flake check -L 'git+file:.?ref=refs/tags/v0.20.3'` → fails: `flux-core> --- FAIL: TestHelperPrintsTheReason`
 - O3: `gh run view 48561175697` → failure on TestHelperPrintsTheReason with the #91 skips dropped
 - O1: `gh run view 48560589248` (f037ed5) → success; log shows `flux-core> ok flux/internal/approve`, `ok flux/internal/core` and every `checks.x86_64-linux` derivation (flux-core, flux-gui, flux, default, ldflags, nixos-module, hm-module, browser-extension)
+- 3: `gh run view 48563174976` (on the revert 9aafac4) → success
+- 1: `gh run view 48563469168` (on e3cf527, with gui/app/**) → success
 
 ## Review triage
 
