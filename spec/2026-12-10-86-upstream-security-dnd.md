@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 86
 intent: intent/2026-12-10-86-upstream-security-dnd.md
 ---
