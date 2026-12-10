@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 89
 intent: intent/2026-12-10-89-android-notification-answer.md
 ---
@@ -8,10 +8,12 @@ intent: intent/2026-12-10-89-android-notification-answer.md
 
 ## Design
 
-Port upstream `bjarneo/flux` WP3 as three cherry-picks in order:
-`608546a` (feature), `ea8bb86` (send after the lock screen dismiss) and
-`3ed01e5` (security fix: the answer path matches the documented checks).
-Use `git cherry-pick -x` so each commit names its source. The three commits
+Port upstream `bjarneo/flux` WP3 as three cherry-picks in upstream's
+order: `608546a` (feature), `3ed01e5` (security fix: the answer path
+matches the documented checks) and `ea8bb86` (send after the lock screen
+dismiss, which builds on `3ed01e5`'s `replyMatches`). Use
+`git cherry-pick -x` so each commit names its source; each pick applies
+only its own hunks to the fork's files. The three commits
 land in one PR; `3ed01e5` is never merged without the other two.
 
 What the port brings (all under `android/app/src/`):
@@ -39,9 +41,11 @@ What the port brings (all under `android/app/src/`):
   actions start. On Android 12+ it asks the keyguard to dismiss first, then
   reads the pane again and sends the choice (`HerdrSync.sendKeys`) or the
   reply (`HerdrSync.sendPrompt`) only when the dialog ID is unchanged.
-  When the dialog changed, the link is closed or the read takes over
-  3 seconds, it sends nothing and opens the thread with
-  `MainActivity.EXTRA_CHANGED`.
+  When the read finds a different dialog, it sends nothing and opens the
+  thread with `MainActivity.EXTRA_CHANGED`, which shows "The question
+  changed. Pick again." When the link is closed, the read takes over
+  3 seconds or the unlock is cancelled, it sends nothing and opens the
+  thread without that line (upstream: `changed = d != null`).
 - `ui/MainActivity.kt`: reads `EXTRA_CHANGED`, and the debug pages
   `notify:agent*` (`core/DebugAgentNotice.kt`, debug builds only) and
   `agent:<pane>@changed` for screenshots.
@@ -59,12 +63,16 @@ Conflict resolutions (from the trial cherry-pick on `master`):
   `QuestionChangedNote(d.id, agent.pane)`.
 - `ui/AgentAnswerActivity.kt` and `docs/herdr.md`: upstream's text moved
   between the commits. After the last pick, `AgentAnswerActivity.kt`,
-  `AgentNotice.kt` and `AgentDialogs.kt` must equal `upstream/master`
-  (checked with `git diff upstream/master -- <file>`). `AgentAnswerActivity`
+  `AgentNotice.kt` and `AgentDialogs.kt` must equal their blobs at
+  `ea8bb86` (checked with `git diff ea8bb86 -- <file>`; at review time
+  these equal `upstream/master`). `AgentAnswerActivity`
   uses only `FluxCore.locked`, `FluxCore.device` and
-  `HerdrSync.sendKeys`/`sendPrompt`, which the fork has. `docs/herdr.md`
-  takes upstream's Android paragraphs into the fork's section and keeps the
-  fork's other text.
+  `HerdrSync.sendKeys`/`sendPrompt`, which the fork has.
+- `docs/herdr.md`: the picks edit upstream text that came from `666f722`
+  (WP8 docs), which the fork lacks. Instead of their hunks, the fork's
+  **Notifications** section gets upstream's notification-answer passage
+  as it reads at `ea8bb86` (the actions, the checks before a send, the
+  changed-question line, Android 10/11). The fork's other text stays.
 
 Nothing changes in the approval code, `ApproveActivity`, Fingerprint first
 (#68), `fluxd`, `internal/proto`, the desktop apps or iOS. The herdr `read`
@@ -99,15 +107,21 @@ the port sends already exists in `fluxd`.
 ## Verification
 
 - O1: `AgentNoticeTest` (actions for 2-3 choices, Reply, none for 4+ or
-  control off) in the Android unit tests in CI; device check by the owner
-  with the debug page `notify:agent`, `notify:agent-reply`,
-  `notify:agent-four`, `notify:agent-readonly`.
-- O2: `AgentDialogsTest` (`aChangedDialogSendsNothing`,
+  control off) in the Android unit tests in CI. After merge the owner can
+  see them on the debug APK's sample pages `notify:agent`,
+  `notify:agent-reply`, `notify:agent-four`, `notify:agent-readonly`
+  (debug builds only; their actions find no computer and open the thread).
+- O2 (post-merge: the unlock and the send are device behaviour no CI job
+  can observe): before merge, `AgentDialogsTest` (`aChangedDialogSendsNothing`,
   `aTimeoutSendsNothing`, `anUnreachableComputerGivesNull`,
   `sameIdSendsTheKeysOfTheNewRead`) and `AgentNoticeTest`
   (`replySendsOnlyForTheDialogOfTheNotice`, from `3ed01e5`); code check that
-  `AgentAnswerActivity` equals `upstream/master`; device check by the owner
-  on Android 12+ (answer from the lock screen sends only after unlock).
+  `AgentAnswerActivity` equals its blob at `ea8bb86`. After merge, the
+  owner installs the debug APK from `master`'s Build run on a paired
+  Android 12+ phone with a live blocked agent and checks: no input while
+  locked; input after unlock; nothing sent and the thread opens when the
+  unlock is cancelled; the changed-question line when the question
+  changed first. Issue #89 stays open until then.
 - O3: `AgentNoticeTest.androidTenAndElevenOpenTheThread`. Unlock before
   sending (O2) has no unit test; it is the owner's device check.
 - O4: `check-android.yml` passes on the PR (unit tests, lint, debug build);
