@@ -382,6 +382,7 @@ protocol or data change, so an older or newer desktop is unaffected.
 - 14: `go test ./...` → ok (exit 0); `gh run view 48581753395` (on 844309d) → success: testDebugUnitTest (incl. the new AgentDialogsTest and AgentNoticeTest cases), lintDebug, assembleDebug, assembleRelease, ABI checks; `gh pr checks 93` → only `android`, no `nix` check (#92 O2)
 
 - 14: `gh run view 48584934963` (on 602bc61) → success
+
 ## Review triage
 
 - codex-diff r4: 1 finding
