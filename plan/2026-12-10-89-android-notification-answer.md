@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 89
 spec: spec/2026-12-10-89-android-notification-answer.md
 tiers:
@@ -9,6 +9,14 @@ tiers:
   4: "heavy — changes when the answer is sent (after the keyguard dismiss); device behaviour"
   5: "light — documentation transplant into one section of docs/herdr.md"
   6: "light — push and PR; the check is CI's check-android.yml and go test"
+  7: "heavy — DialogBook read authorization (H4 deadline, H5 numbered reads, H6 no diff view); security"
+  8: "heavy — one answer per dialog (H7); concurrency"
+  9: "heavy — Reply only for an identifiable question (H2) and the changed-line rule (H9); security"
+  10: "heavy — answer activity: lock re-check (H3), keep the notification (H8), claim (H7), changed line (H9); no JVM test"
+  11: "heavy — action identity per dialog (H1) and debug samples off real panes (H10); no JVM test"
+  12: "light — docs/herdr.md wording for H2, H5 and H8"
+  13: "light — file the issue for the desktop-answer race; no code"
+  14: "light — push, CI, diff review round 2"
 reviewers:
   - codex (plan): "plan reviewer under agent-team mode; steps 2-4 are heavy"
   - codex (diff): "diff reviewer from a provider other than the implementer (Claude)"
@@ -28,10 +36,14 @@ files:
   - android/app/src/test/java/org/omarchy/flux/core/AgentNoticeTest.kt
   - android/app/src/test/java/org/omarchy/flux/core/HerdrTest.kt
   - docs/herdr.md
+  - spec/2026-12-10-89-android-notification-answer.md   # hardening H1-H10 after diff review r1
 dependencies: []
 ---
 
 # Plan: Answer an agent from its notification on Android
+
+Revision 2 (after diff review r1 on PR #93): steps 1-6 are done; steps
+7-14 add the fork's hardening H1-H10 from the approved spec.
 
 Branch `feat/89-android-notification-answer-approve-at-once` (the name is
 from before WP6 was dropped; kept so the approval commits stay on it).
@@ -64,6 +76,25 @@ Approved decisions (from the spec):
   picks edit. The fork's **Notifications** section gets upstream's
   notification-answer passage as it reads at `ea8bb86`; the rest of the
   fork's file stays.
+- Hardening (spec "Hardening on top of upstream"), each in its own commit
+  after the picks, each failing closed:
+  H1 the answer intent's identifier includes the dialog ID;
+  H2 no Reply for a dialog with no choices and an empty question, and
+  `replyMatches` requires a non-empty question;
+  H3 on Android 12+ the keyguard is checked again just before a send;
+  H4 a wait has a deadline from `io.now()`, and an output after it gives
+  null even before the timer runs;
+  H5 `onOutput` matches only an output with the wait's request number;
+  H6 a shared screen read counts only in the `ansi` view, and an open
+  screen in the diff view gives null;
+  H7 one answer per device, pane and dialog ID at a time;
+  H8 the activity no longer cancels the notification after a send;
+  `AgentAlert.Clear` removes it when the agent stops waiting;
+  H9 `changedQuestion(d, id) = d != null && d.id != id` decides the
+  changed line;
+  H10 debug samples post for a device ID no computer has.
+  Not fixed here: a desktop answer between the phone's read and its send
+  (new issue, step 13).
 - No Android SDK on this host: Android verification is CI's
   `check-android.yml` (unit tests, lint, debug and release builds) on the
   PR. Unlock-before-send is device behaviour: the owner checks it after
@@ -150,14 +181,96 @@ Repo traps:
    Traps: a transient Maven failure (seen on #87) is rerun once; a second
    failure is a real failure.
 
+7. `core/AgentDialogs.kt` `DialogBook` (H4, H5, H6): `Wait` gets
+   `deadline = io.now() + timeoutMs` set in `peek`; `finish` parses an
+   output only when `io.now() <= wait.deadline`, else gives null.
+   `onOutput`: `if (out.request != request) return false` (an output
+   without a number no longer matches). `DialogIo` gets
+   `screenView(deviceId, pane): String?` (the open screen's
+   `herdrOutput.view`); `peek` finishes with null when the screen is open
+   in a view other than `ansi`; `onScreenOutput` ignores an output whose
+   `view` is not `ansi`. `AgentDialogsTest`: the fake `Io` gets
+   `screenView`; new tests `aLateAnswerBeforeTheTimerSendsNothing`,
+   `anAnswerWithoutTheRequestNumberIsNotUsed` (replaces
+   `anOlderComputerAnswersWithNoRequestNumber`, which expected the old
+   behaviour), `aDiffScreenGivesNoDialog`,
+   `aDiffOutputOfTheScreenIsNotUsed` → verify by reading the tests against
+   the code; CI `testDebugUnitTest` in step 14.
+   Deps: 6
+   Traps: the fork's `fluxd` returns `request` (`internal/core/herdr.go:1084`);
+   `io.now()` is the fake clock in tests.
+8. `core/AgentDialogs.kt` (H7): `DialogBook.claim(deviceId, pane, id): Boolean`
+   (false while the same key is claimed) and `release(deviceId, pane, id)`,
+   both `@Synchronized`; `AgentDialogs.claim`/`release` forward to the book.
+   Test `aSecondClaimOfTheSameDialogFailsUntilReleased` → verify by the
+   test; CI in step 14.
+   Deps: 7
+   Traps: none
+9. `core/AgentNotice.kt`, `core/AgentDialogs.kt` (H2, H9): in
+   `agentNotice`, the `n == 0` branch adds Reply only when
+   `dialog.question.isNotEmpty()`; `replyMatches` adds
+   `d.question.isNotEmpty()`; new `fun changedQuestion(d: AgentDialog?, id: String) = d != null && d.id != id`
+   in `AgentDialogs.kt`. `AgentNoticeTest`: `noQuestionLineGivesNoReply`,
+   `replyDoesNotMatchAnEmptyQuestion`, `changedQuestionOnlyForADifferentId`
+   → verify by the tests; CI in step 14.
+   Deps: 6
+   Traps: existing `noChoicesGiveReply` uses a question with "?", so it
+   still holds; check it.
+10. `ui/AgentAnswerActivity.kt` (H3, H7, H8, H9): `proceed` claims the
+    dialog (`AgentDialogs.claim`) and finishes without sending when the
+    claim fails; every end of an answer (`done`, `openThread`) releases
+    it. Before `HerdrSync.sendKeys` and `sendPrompt`, on SDK >=
+    `ANSWER_SDK`, `getSystemService(KeyguardManager::class.java)?.isDeviceLocked != false`
+    → send nothing and finish (the notification stays). `done` no longer
+    calls `Android.cancelAgent`. Every `changed = d != null` and the
+    `changed = true` in `sendChoice` become `changedQuestion(d, dialogId)`
+    (`sendChoice` gets `dialogId`). → verify by code review against H3,
+    H7, H8, H9 (`git grep -n "cancelAgent" AgentAnswerActivity.kt` finds
+    nothing; `git grep -n "changed = d != null\|changed = true"` finds
+    nothing); CI lint and build in step 14; device check post-merge.
+    Deps: 8, 9
+    Traps: callbacks run on `FluxCore.scheduler`; `finish()` goes through
+    `runOnUiThread` as `done` does.
+11. `core/Android.kt` `agentAction` (H1): `.setIdentifier("$deviceId|$pane|${a.kind}|${a.key}|$dialogId")`;
+    `core/DebugAgentNotice.kt` (H10): `show` posts for
+    `const val SAMPLE_DEVICE = "flux-sample"` instead of the `deviceId`
+    it gets (the parameter stays for the computer name) → verify by code
+    review (`git grep -n setIdentifier Android.kt` shows `$dialogId`); CI
+    build in step 14; device check post-merge.
+    Deps: 6
+    Traps: `minSdk = 29`, so `Intent.setIdentifier` (API 29) is available.
+12. `docs/herdr.md` `### Answer from the notification`: a question without
+    a question line gets no Reply; the notification stays until the agent
+    stops waiting (a failed send leaves it); a computer whose `fluxd`
+    sends no request numbers gets no answer from a notification; a second
+    tap while an answer runs sends nothing → verify `git diff -- docs/herdr.md`
+    stays inside that section.
+    Deps: 10, 11
+    Traps: none
+13. File a new issue: "Check the dialog in fluxd before typing an answer",
+    covering the dock and the notification (the desktop-answer race) →
+    verify the issue URL in Evidence.
+    Deps: none
+    Traps: no secrets or private data in the issue.
+14. Push; `check-android.yml` passes (unit tests incl. the new ones, lint,
+    debug and release builds); `gh pr checks 93` lists no `nix` check
+    (this is #92's O2: an `android/**`-only PR); then a fresh Codex diff
+    review (r2) of `git diff origin/master...HEAD` → verify the CI result
+    and the review triage.
+    Deps: 7-13
+    Traps: a transient Maven failure is rerun once.
+
 ## Post-merge
 
 1. The owner installs the debug APK from `master`'s Build run on a paired
    Android 12+ phone with a live blocked agent and checks: no input while
    the phone is locked; the input after unlock; nothing sent and the
    thread opens when the unlock is cancelled; the changed-question line
-   when the question changed before the answer. The sample pages
-   `notify:agent*` show the notification layouts. Then O2 is ticked on
+   when the question changed before the answer; a tap on an old action
+   after a new question sends nothing (H1); locking the phone during the
+   read sends nothing (H3); a failed send leaves the notification (H8);
+   a sample action from `notify:agent*` sends nothing (H10). The sample
+   pages show the notification layouts. Then O2 is ticked on
    #89 and the issue closes.
 
 ## Tests
@@ -196,6 +309,19 @@ protocol or data change, so an older or newer desktop is unaffected.
 - O4: `gh pr checks 93` → android pass; `go test ./...` → ok
 
 ## Review triage
+
+- codex-diff r1: 11 findings
+- codex-diff r1 F1 [blocker] the action's PendingIntent identity omits the dialog ID, so FLAG_UPDATE_CURRENT can rebind an old tap to a new question => fixed (step 11, H1)
+- codex-diff r1 F2 [blocker] a desktop answer between the phone's read and its send can receive the phone's answer => deferred: new issue (step 13)
+- codex-diff r1 F3 [blocker] free-text prompts without a question line share one dialog ID => fixed (step 9, H2)
+- codex-diff r1 F4 [blocker] the keyguard is not checked again after the read => fixed (step 10, H3)
+- codex-diff r1 F5 [blocker] the 3 s limit depends on timer order => fixed (step 7, H4)
+- codex-diff r1 F6 [blocker] an output without a request number authorizes an answer => fixed (step 7, H5)
+- codex-diff r1 F7 [blocker] the review diff of an open screen can verify an answer => fixed (step 7, H6)
+- codex-diff r1 F8 [blocker] two taps can send twice => fixed (steps 8 and 10, H7)
+- codex-diff r1 F9 a queued send removes the notification before it succeeds => fixed (step 10, H8)
+- codex-diff r1 F10 the changed line shows when the agent merely stopped waiting => fixed (steps 9 and 10, H9)
+- codex-diff r1 F11 debug samples post for a real paired device and pane => fixed (step 11, H10)
 
 - codex-plan r1: 5 findings
 - codex-plan r1 F1 [blocker] the changed-question line for a timeout or closed link conflicts with upstream's `changed = d != null` => fixed (spec and plan: the line shows only for a changed dialog)
