@@ -188,9 +188,14 @@ browser:
 
 # Run the QML view tests in gui/tests with the mock backend. They need no
 # display and no fluxd.
-QMLTESTRUNNER ?= /usr/lib/qt6/bin/qmltestrunner
+# Without the Qt 6 runner of Arch and Ubuntu, as on NixOS, the qmltestrunner
+# on the PATH runs. Its Nix build does not find the QML modules next to it,
+# so its qml folder is added to QML_IMPORT_PATH.
+QMLTESTRUNNER ?= $(or $(wildcard /usr/lib/qt6/bin/qmltestrunner),$(shell command -v qmltestrunner 2>/dev/null),/usr/lib/qt6/bin/qmltestrunner)
 test-gui:
-	QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 $(QMLTESTRUNNER) -input gui/tests
+	QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 \
+	QML_IMPORT_PATH="$(dir $(realpath $(QMLTESTRUNNER)))../lib/qt-6/qml$${QML_IMPORT_PATH:+:$$QML_IMPORT_PATH}" \
+	$(QMLTESTRUNNER) -input gui/tests
 
 android:
 	cd android && FLUX_VERSION=$(APP_VERSION) ./gradlew :app:assembleDebug
