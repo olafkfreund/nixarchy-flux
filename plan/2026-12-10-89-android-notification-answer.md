@@ -381,11 +381,11 @@ protocol or data change, so an older or newer desktop is unaffected.
 - 12: `git diff -U0 docs/herdr.md` → hunks at 287 and 299-307, inside `### Answer from the notification` (278) before `## Home screen widget` (313): no Reply without a question line, numbered reads only, lock re-check, the read-time limit with a link to #95, one answer per question, the notification stays until the agent stops waiting
 - 14: `go test ./...` → ok (exit 0); `gh run view 48581753395` (on 844309d) → success: testDebugUnitTest (incl. the new AgentDialogsTest and AgentNoticeTest cases), lintDebug, assembleDebug, assembleRelease, ABI checks; `gh pr checks 93` → only `android`, no `nix` check (#92 O2)
 
+- 14: `gh run view 48584934963` (on 602bc61) → success
 ## Review triage
 
 - codex-diff r4: 1 finding
 - codex-diff r4 F1 a wait forgotten between its install and its screen read can replace a newer wait's screen request, so the newer tap times out => rejected: it fails closed (the tap opens the thread and sends nothing), needs forget to land inside a few microseconds of a tap, and a fix would put the book monitor inside the core lock
-- 14: `gh run view 48584934963` (on 602bc61) → success
 
 - codex-diff r3: 2 findings
 - codex-diff r3 F1 [blocker] an older screen read answering before the fresh one is registered settles the wait => fixed (Deviations: the wait keeps its own screen request number)
