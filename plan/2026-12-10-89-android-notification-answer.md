@@ -354,6 +354,9 @@ protocol or data change, so an older or newer desktop is unaffected.
 - 8 red: `git grep -n "fun claim" b9119ae -- android` → nothing (no guard against a second answer before the fix)
 - 9: AgentNotice.kt: Reply only when `n == 0 && dialog.question.isNotEmpty()`; AgentDialogs.kt: `replyMatches` requires a question, new `changedQuestion(d, id, ready)`. Tests: noQuestionLineGivesNoReply, replyDoesNotMatchAnEmptyQuestion, changedQuestionOnlyForADifferentId, changedQuestionNotWhenTheAgentMovedOn; existing Reply tests use questions ending in "?" (lines 41, 53, 76) (CI in step 14)
 - 9 red: `git show b9119ae:android/app/src/main/java/org/omarchy/flux/core/AgentNotice.kt | grep -n "n == 0 ->"` → the Reply branch had no question check
+- 10: AgentAnswerActivity.kt: `proceed` claims (null → open thread, no send); `lockedNow()` before `sendKeys` and `sendPrompt` → `stop()` (release, finish, no send); `done` and `openThread` no longer cancel the notification; `openThread` and `stop` release the claim, a send keeps it; `changedQuestion(d, dialogId, ready)` on every changed path
+- 10: `git grep -n cancelAgent -- android/app/src/main/java/org/omarchy/flux/ui/AgentAnswerActivity.kt` → exit 1 (no match); `git grep -n -e "changed = d != null" -e "changed = true" -- <same file>` → exit 1
+- 10 red: `git grep -n cancelAgent b9119ae -- android/app/src/main/java/org/omarchy/flux/ui/AgentAnswerActivity.kt` → 2 matches (the notification went on a queued send and on every thread open)
 
 ## Review triage
 

@@ -21,11 +21,12 @@ import androidx.core.app.RemoteInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.omarchy.flux.core.AgentDialog
 import org.omarchy.flux.core.AgentDialogs
+import org.omarchy.flux.core.ANSWER_SDK
 import org.omarchy.flux.core.AgentStatus
-import org.omarchy.flux.core.Android
 import org.omarchy.flux.core.FluxCore
 import org.omarchy.flux.core.HerdrSync
 import org.omarchy.flux.core.QuestionChanged
+import org.omarchy.flux.core.changedQuestion
 import org.omarchy.flux.core.replyMatches
 import org.omarchy.flux.service.FluxService
 
@@ -75,6 +76,10 @@ class AgentAnswerActivity : ComponentActivity() {
         proceed(device, pane)
     }
 
+    /** The claim of this answer on its dialog (see [AgentDialogs.claim]), or null. */
+    @Volatile
+    private var claim: Long? = null
+
     private fun proceed(device: String, pane: String) {
         val choice = intent.getStringExtra(EXTRA_CHOICE).orEmpty()
         val dialog = intent.getStringExtra(EXTRA_DIALOG).orEmpty()
@@ -84,6 +89,13 @@ class AgentAnswerActivity : ComponentActivity() {
             finish()
             return
         }
+        // One answer per dialog: a second tap while an answer runs, or after one was sent, opens the thread.
+        val token = AgentDialogs.claim(device, pane, dialog)
+        if (token == null) {
+            openThread(device, pane, changed = false)
+            return
+        }
+        claim = token
         answer(device, pane, choice, dialog, text)
     }
 
@@ -93,8 +105,11 @@ class AgentAnswerActivity : ComponentActivity() {
         d?.herdr?.control == true && d.herdr?.agent(pane)?.status == AgentStatus.Blocked
     }
 
+    /** True when the phone was locked again before the send. Then Flux sends nothing and the notification stays. */
+    private fun lockedNow(): Boolean = android.os.Build.VERSION.SDK_INT >= ANSWER_SDK &&
+        getSystemService(KeyguardManager::class.java)?.isDeviceLocked != false
+
     private fun answer(device: String, pane: String, choice: String, dialogId: String, text: String?) {
-        val app = applicationContext
         if (!ready(device, pane)) {
             openThread(device, pane, changed = false)
             return
@@ -102,17 +117,20 @@ class AgentAnswerActivity : ComponentActivity() {
         if (choice.isNotEmpty()) {
             AgentDialogs.verify(
                 FluxCore, device, pane, dialogId,
-                onSame = { d -> sendChoice(app, device, pane, choice, d) },
-                onChanged = { d -> openThread(device, pane, changed = d != null) },
+                onSame = { d -> sendChoice(device, pane, choice, dialogId, d) },
+                onChanged = { d -> openThread(device, pane, changed = changedQuestion(d, dialogId, ready(device, pane))) },
             )
         } else if (text != null) {
             AgentDialogs.peek(FluxCore, device, pane) { d ->
+                val ok = ready(device, pane)
                 // Reply sends only while the dialog is the one of the notification.
-                if (replyMatches(d, dialogId) && ready(device, pane)) {
-                    HerdrSync.sendPrompt(FluxCore, device, pane, text, answer = true)
-                    done(app, device, pane)
+                if (!replyMatches(d, dialogId) || !ok) {
+                    openThread(device, pane, changed = changedQuestion(d, dialogId, ok))
+                } else if (lockedNow()) {
+                    stop()
                 } else {
-                    openThread(device, pane, changed = d != null)
+                    HerdrSync.sendPrompt(FluxCore, device, pane, text, answer = true)
+                    done(device, pane)
                 }
             }
         } else {
@@ -120,29 +138,49 @@ class AgentAnswerActivity : ComponentActivity() {
         }
     }
 
-    private fun sendChoice(app: android.content.Context, device: String, pane: String, choice: String, d: AgentDialog) {
+    private fun sendChoice(device: String, pane: String, choice: String, dialogId: String, d: AgentDialog) {
         val c = d.choices.firstOrNull { it.key == choice }
-        if (c == null || !ready(device, pane)) {
-            openThread(device, pane, changed = true)
+        val ok = ready(device, pane)
+        if (c == null || !ok) {
+            openThread(device, pane, changed = changedQuestion(d, dialogId, ok))
+            return
+        }
+        if (lockedNow()) {
+            stop()
             return
         }
         HerdrSync.sendKeys(FluxCore, device, pane, c.keys)
-        done(app, device, pane)
+        done(device, pane)
     }
 
-    /** Removes the notification after a send. A send that failed opens the thread. */
-    private fun done(app: android.content.Context, device: String, pane: String) {
+    /**
+     * Ends after a send. The answer keeps its claim, and the notification
+     * stays until the agent stops waiting. A send that failed at once opens
+     * the thread and gives the claim back.
+     */
+    private fun done(device: String, pane: String) {
         val failed = FluxCore.locked { FluxCore.device(device)?.herdrReply?.let { !it.sending && it.error != null } == true }
         if (failed) {
             openThread(device, pane, changed = false)
             return
         }
-        Android.cancelAgent(app, device, pane)
         runOnUiThread { finish() }
     }
 
+    /** Ends without a send: gives the claim back. */
+    private fun stop() {
+        release()
+        runOnUiThread { finish() }
+    }
+
+    private fun release() {
+        claim?.let(AgentDialogs::release)
+        claim = null
+    }
+
     private fun openThread(device: String, pane: String, changed: Boolean) {
-        Android.cancelAgent(applicationContext, device, pane)
+        // Nothing was sent: the claim goes back, and the notification stays until the agent stops waiting.
+        release()
         val open = Intent(this, MainActivity::class.java)
             .setAction(MainActivity.ACTION_OPEN_AGENT)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
