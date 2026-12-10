@@ -350,6 +350,8 @@ protocol or data change, so an older or newer desktop is unaffected.
 - O4: `gh pr checks 93` → android pass; `go test ./...` → ok
 - 7: AgentDialogs.kt: `Wait.deadline` from `io.elapsed()` (SystemClock.elapsedRealtime), `finish` drops an output past it; `onOutput` requires `out.request == wait.request`; `onScreenOutput(deviceId, out, screenRequest)` settles only on the screen's number and gives null for a non-ansi view; `peek` gives null when `screenView` is not ansi; Herdr.kt passes `expected?.id` and adds `HerdrSync.screenView`. Tests: anAnswerWithoutTheRequestNumberIsNotUsed, aLateAnswerBeforeTheTimerSendsNothing, anAnswerAtTheTimeLimitCounts, anUnnumberedScreenOutputLeavesTheWaitPending, aDiffScreenGivesNoDialog, aDiffOutputOfTheScreenGivesNull (CI in step 14)
 - 7 red: `git show b9119ae:android/app/src/test/java/org/omarchy/flux/core/AgentDialogsTest.kt | grep -n 'request = null)))'` → `assertTrue(book.onOutput("d", out(three, request = null)))` (an unnumbered output authorized an answer)
+- 8: AgentDialogs.kt: `DialogBook.claim(deviceId, pane, id): Long?`, `release(token)` (removes only that token), `forget` drops the pane's claims; `AgentDialogs.claim`/`release` forward. Tests: aSecondClaimOfTheSameDialogFails, aReleasedClaimCanBeClaimedAgain, aReleaseOfAnotherTokenKeepsTheClaim, forgetDropsTheClaimsOfThePane (CI in step 14)
+- 8 red: `git grep -n "fun claim" b9119ae -- android` → nothing (no guard against a second answer before the fix)
 
 ## Review triage
 

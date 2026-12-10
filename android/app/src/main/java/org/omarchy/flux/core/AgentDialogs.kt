@@ -113,6 +113,10 @@ class DialogBook(private val io: DialogIo) {
     private val waits = HashMap<String, Wait>()
     private val last = HashMap<String, AgentDialog>()
 
+    /** The notification answers that run or were sent: "device|pane|dialog" to the token of the answer. */
+    private val claims = HashMap<String, Long>()
+    private var tokens = 0L
+
     private fun key(deviceId: String, pane: String) = "$deviceId|$pane"
 
     /** The last dialog that a read found for [pane], or null. */
@@ -122,7 +126,31 @@ class DialogBook(private val io: DialogIo) {
     /** Forgets the dialog of [pane], for example when the agent is no longer blocked. */
     @Synchronized
     fun forget(deviceId: String, pane: String) {
-        last.remove(key(deviceId, pane))
+        val k = key(deviceId, pane)
+        last.remove(k)
+        claims.keys.removeAll { it.startsWith("$k|") }
+    }
+
+    /**
+     * Claims the answer to dialog [id] of [pane]. It returns a token, or
+     * null while another answer holds the dialog. An answer that sends
+     * keeps its claim until [forget], when the agent stops waiting, so a
+     * second tap cannot answer twice. An answer that sends nothing gives it
+     * back with [release].
+     */
+    @Synchronized
+    fun claim(deviceId: String, pane: String, id: String): Long? {
+        val k = "${key(deviceId, pane)}|$id"
+        if (k in claims) return null
+        val token = ++tokens
+        claims[k] = token
+        return token
+    }
+
+    /** Gives back the claim of [token]. Another answer's claim stays. */
+    @Synchronized
+    fun release(token: Long) {
+        claims.values.remove(token)
     }
 
     /**
@@ -273,6 +301,10 @@ object AgentDialogs {
         book.verify(deviceId, pane, id, onSame = onSame, onChanged = onChanged)
 
     fun forget(deviceId: String, pane: String) = book.forget(deviceId, pane)
+
+    fun claim(deviceId: String, pane: String, id: String): Long? = book.claim(deviceId, pane, id)
+
+    fun release(token: Long) = book.release(token)
 }
 
 /**

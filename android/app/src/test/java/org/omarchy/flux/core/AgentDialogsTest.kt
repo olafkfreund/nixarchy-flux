@@ -262,4 +262,41 @@ class AgentDialogsTest {
         book.onScreenOutput("d", out(three, request = 7).copy(view = "diff"), screenRequest = 7)
         assertEquals(listOf<AgentDialog?>(null), got)
     }
+
+    @Test
+    fun aSecondClaimOfTheSameDialogFails() {
+        val book = DialogBook(Io())
+        assertNotNull(book.claim("d", "w2:p1", "a"))
+        assertNull("a second tap cannot answer the same dialog", book.claim("d", "w2:p1", "a"))
+        assertNotNull("another dialog has its own claim", book.claim("d", "w2:p1", "b"))
+        assertNotNull("another pane has its own claim", book.claim("d", "w2:p2", "a"))
+    }
+
+    @Test
+    fun aReleasedClaimCanBeClaimedAgain() {
+        val book = DialogBook(Io())
+        val token = book.claim("d", "w2:p1", "a")!!
+        book.release(token)
+        assertNotNull(book.claim("d", "w2:p1", "a"))
+    }
+
+    @Test
+    fun aReleaseOfAnotherTokenKeepsTheClaim() {
+        val book = DialogBook(Io())
+        val first = book.claim("d", "w2:p1", "a")!!
+        val other = book.claim("d", "w2:p1", "b")!!
+        book.release(other)
+        book.release(first + other + 100)
+        assertNull(book.claim("d", "w2:p1", "a"))
+    }
+
+    @Test
+    fun forgetDropsTheClaimsOfThePane() {
+        val book = DialogBook(Io())
+        book.claim("d", "w2:p1", "a")!!
+        book.claim("d", "w2:p2", "a")!!
+        book.forget("d", "w2:p1")
+        assertNotNull(book.claim("d", "w2:p1", "a"))
+        assertNull("the other pane keeps its claim", book.claim("d", "w2:p2", "a"))
+    }
 }
