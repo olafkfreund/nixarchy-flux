@@ -204,6 +204,8 @@ Revert the merge commit of the PR. No config, data or protocol changes.
 ## Deviations
 
 - Step 3: the Android approval tests (`./gradlew testDebugUnitTest --tests '*Approve*'`) could not run here: no Android SDK on this host ("SDK location not found"). Step 3 changes no Android file; CI's Android job runs them.
+- Tests: the manual DnD check did not restart the user's running `fluxd` with a phone. A throwaway test (deleted after the run) called the branch `DND.Set` and `DND.Get` against the real Omarchy shell on this host and restored the original state (off). The `fluxd` poll-to-phone path is unchanged by this plan.
+- Tests: `make test-gui` needs `QML_IMPORT_PATH` and `QT_PLUGIN_PATH` from the Nix `qtdeclarative` besides `QMLTESTRUNNER` on this host.
 
 ## Evidence
 
@@ -221,6 +223,9 @@ Revert the merge commit of the PR. No config, data or protocol changes.
 - 4: `go test ./internal/ipc -run 'WriterCapsSendBuffer|SlowClient' -v` → PASS TestSlowClientDoesNotBlock, PASS TestWriterCapsSendBuffer
 - 4: mutation `sendBuffer = 4 << 20` → FAIL ipc_test.go:520: send buffer is 8388608 bytes, want 131072 or less (reverted)
 - O1: `go test ./internal/ipc` → ok flux/internal/ipc
+- O3: live `DND.Set`/`DND.Get` against omarchy-shell → "set on -> Get() on=true ok=true", "set off -> Get() on=false ok=true", restored to off
+- O5: `make test vet` → exit 0, no FAIL
+- O5: `QML_IMPORT_PATH=<qtdeclarative>/lib/qt-6/qml QT_PLUGIN_PATH=<qtdeclarative>/lib/qt-6/plugins QMLTESTRUNNER=<qtdeclarative>/bin/qmltestrunner make test-gui` → Totals: 99 passed, 0 failed
 - O2: `flux-nix doctor` → "✓ herdr-core 0.1.21 runs, so the phone can show the agents of the herdr app"
 
 ## Review triage
