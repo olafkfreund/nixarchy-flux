@@ -108,11 +108,23 @@ Nothing else depends on the workflow.
 
 ## Deviations
 
-None yet.
+- Step 1 (diff review codex-diff r1 F1): the spec's path list followed
+  only `flux-core`'s fileset (`nix/package.nix:22-32`); `flux-gui` has its
+  own (`nix/package.nix:133-139`) with `gui/app`. The workflow adds
+  `gui/app/**`, and `docs/development.md` names the Qt app sources.
 
 ## Evidence
 
 - 1: `actionlint .github/workflows/check-nix.yml` → no output (exit 0); paths = `nix/package.nix:22-32` fileset (go.mod, go.sum, cmd, internal, scripts, browser, gui/omarchy, gui/qml, dist, LICENSE) plus nix/**, flake.nix, flake.lock and the workflow
 - 2: `git diff --stat` → docs/development.md and docs/releasing.md only; `ls .github/workflows/check-nix.yml` → present (link target)
+- 3 red: `gh run view 48561175697` (on 08898b8, #91 skips dropped) → failure: `--- FAIL: TestHelperPrintsTheReason`, `TestHelperPrintsNothingForSilentRows`, `TestHelperPrintsNothingWhenTheCallerStopsEarly`, `TestHelperPrintsTheTimeoutAtItsDeadline`
+- 3: `git diff origin/master -- nix/package.nix | wc -l` → 0 after the revert 9aafac4
+- 3: `nix flake check -L 'git+file:.?ref=refs/tags/v0.20.3'` → fails: `flux-core> --- FAIL: TestHelperPrintsTheReason`
+- O3: `gh run view 48561175697` → failure on TestHelperPrintsTheReason with the #91 skips dropped
+- O1: `gh run view 48560589248` (f037ed5) → success; log shows `flux-core> ok flux/internal/approve`, `ok flux/internal/core` and every `checks.x86_64-linux` derivation (flux-core, flux-gui, flux, default, ldflags, nixos-module, hm-module, browser-extension)
 
 ## Review triage
+
+- codex-diff r1: 2 findings
+- codex-diff r1 F1 [blocker] the paths miss `gui/app/**`, which flux-gui builds (nix/package.nix:133-139) => fixed (check-nix.yml paths, Deviations)
+- codex-diff r1 F2 the evidence lacks the red run, the green run after the revert and the local v0.20.3 check => fixed (Evidence 3 red, 3, O3; green after the revert recorded below)

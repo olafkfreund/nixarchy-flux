@@ -189,7 +189,7 @@ It also checks that the app and the share extension each contain `PrivacyInfo.xc
 
 - [Linux PR checks](../.github/workflows/check-linux.yml) run on changes to Go or Qt sources, their build and test inputs, or the workflow itself. They build the Go binaries and Qt app, run the full Go race suite and vet, and test QML offscreen.
 - [Android PR checks](../.github/workflows/check-android.yml) run on changes to `android/`, the shared protocol under `internal/proto/`, or the workflow itself. They test the tailnet helper, run Android unit tests and lint, and build debug and unsigned release APKs with ABI checks.
-- [Nix PR checks](../.github/workflows/check-nix.yml) run on changes to the files the Nix package reads (Go, Qt and browser sources, `scripts/`, `dist/`), `nix/`, the flake files, or the workflow itself. They run `nix flake check`, which builds `flux-core` with the Go tests in the build sandbox, `flux-gui` and `flux`, and checks the NixOS and Home Manager modules.
+- [Nix PR checks](../.github/workflows/check-nix.yml) run on changes to the files the Nix package reads (Go, Qt app and view, and browser sources, `scripts/`, `dist/`), `nix/`, the flake files, or the workflow itself. They run `nix flake check`, which builds `flux-core` with the Go tests in the build sandbox, `flux-gui` and `flux`, and checks the NixOS and Home Manager modules.
 
 The PR workflows use read-only repository access. Packaging and signing are handled by the [release workflows](releasing.md).
 To run the full `build.yml` workflow on a branch before merging, start a manual run:

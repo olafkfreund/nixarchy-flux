@@ -2,7 +2,7 @@ name: Nix PR checks
 
 on:
   pull_request:
-    # The files the Nix build reads (nix/package.nix fileset), the Nix files and this workflow.
+    # The files the Nix build reads (the flux-core and flux-gui filesets in nix/package.nix), the Nix files and this workflow.
     paths:
       - 'go.mod'
       - 'go.sum'
@@ -10,6 +10,7 @@ on:
       - 'internal/**'
       - 'scripts/**'
       - 'browser/**'
+      - 'gui/app/**'
       - 'gui/omarchy/**'
       - 'gui/qml/**'
       - 'dist/**'
