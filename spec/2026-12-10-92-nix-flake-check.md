@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 92
 intent: intent/2026-12-10-92-nix-flake-check.md
 ---
