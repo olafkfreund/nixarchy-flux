@@ -189,6 +189,11 @@ protocol or data change, so an older or newer desktop is unaffected.
 - 4: `git diff --stat ea8bb86 -- AgentAnswerActivity.kt AgentNotice.kt AgentDialogs.kt` → empty (also empty against upstream/master); `git grep -n '^<<<<<<<'` → nothing; `go test ./...` → ok (exit 0); docs/herdr.md hunk dropped for step 5
 - 4 red: `git diff --stat ea8bb86 -- AgentAnswerActivity.kt AgentNotice.kt AgentDialogs.kt` before the pick → 1 file changed, 5 insertions(+), 19 deletions(-)
 - 5: `git diff -U0 docs/herdr.md` → one hunk `@@ -277,0 +278,26 @@`, 26 added lines at the end of `## Notifications` (new `### Answer from the notification`); names unlock first, the same question, the 3 s read and the changed line; `grep` → READ_ONLY = "Read only", ACTION_LABEL_MAX = 24, DIALOG_READ_TIMEOUT_MS = 3_000L match the text
+- 6: `gh pr checks 93` → android pass 12m8s (run 48552349452: testDebugUnitTest, lintDebug, assembleDebug, assembleRelease, ABI checks)
+- O1: `gh pr checks 93` → android pass (AgentNoticeTest in testDebugUnitTest)
+- O2: `gh pr checks 93` → android pass (AgentDialogsTest, AgentNoticeTest); device check open (post-merge)
+- O3: `gh pr checks 93` → android pass (AgentNoticeTest.androidTenAndElevenOpenTheThread)
+- O4: `gh pr checks 93` → android pass; `go test ./...` → ok
 
 ## Review triage
 
