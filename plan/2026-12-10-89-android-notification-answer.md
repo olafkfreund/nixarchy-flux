@@ -348,6 +348,8 @@ protocol or data change, so an older or newer desktop is unaffected.
 - O2: `gh pr checks 93` → android pass (AgentDialogsTest, AgentNoticeTest); device check open (post-merge)
 - O3: `gh pr checks 93` → android pass (AgentNoticeTest.androidTenAndElevenOpenTheThread)
 - O4: `gh pr checks 93` → android pass; `go test ./...` → ok
+- 7: AgentDialogs.kt: `Wait.deadline` from `io.elapsed()` (SystemClock.elapsedRealtime), `finish` drops an output past it; `onOutput` requires `out.request == wait.request`; `onScreenOutput(deviceId, out, screenRequest)` settles only on the screen's number and gives null for a non-ansi view; `peek` gives null when `screenView` is not ansi; Herdr.kt passes `expected?.id` and adds `HerdrSync.screenView`. Tests: anAnswerWithoutTheRequestNumberIsNotUsed, aLateAnswerBeforeTheTimerSendsNothing, anAnswerAtTheTimeLimitCounts, anUnnumberedScreenOutputLeavesTheWaitPending, aDiffScreenGivesNoDialog, aDiffOutputOfTheScreenGivesNull (CI in step 14)
+- 7 red: `git show b9119ae:android/app/src/test/java/org/omarchy/flux/core/AgentDialogsTest.kt | grep -n 'request = null)))'` → `assertTrue(book.onOutput("d", out(three, request = null)))` (an unnumbered output authorized an answer)
 
 ## Review triage
 

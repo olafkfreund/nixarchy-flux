@@ -78,6 +78,15 @@ interface DialogIo {
 
     fun now(): Long
 
+    /** A clock that only moves forward, in milliseconds, for the time limit of a read. */
+    fun elapsed(): Long = now()
+
+    /**
+     * The view of the read the agent screen of [pane] asks for: "ansi" for
+     * the terminal, "diff" for the review. A shared read counts only in "ansi".
+     */
+    fun screenView(deviceId: String, pane: String): String = "ansi"
+
     /** Runs [task] after [ms] milliseconds. */
     fun later(ms: Long, task: () -> Unit)
 
@@ -94,7 +103,7 @@ interface DialogIo {
  * not replace the output of a screen.
  */
 class DialogBook(private val io: DialogIo) {
-    private class Wait(val key: String) {
+    private class Wait(val key: String, val deadline: Long) {
         val callbacks = ArrayList<(AgentDialog?) -> Unit>()
 
         /** The request number of the read, or null for a read of the screen or before the send. */
@@ -129,11 +138,17 @@ class DialogBook(private val io: DialogIo) {
                 it.callbacks += done
                 return
             }
-            wait = Wait(k)
+            wait = Wait(k, io.elapsed() + timeoutMs)
             wait.callbacks += done
             waits[k] = wait
         }
-        val sent = if (io.screenOpen(deviceId, pane)) {
+        val screen = io.screenOpen(deviceId, pane)
+        // The review diff of an open screen is not the terminal, so it cannot check a question.
+        if (screen && io.screenView(deviceId, pane) != "ansi") {
+            finish(wait, null)
+            return
+        }
+        val sent = if (screen) {
             io.screenReading(deviceId, pane) || io.readScreen(deviceId, pane)
         } else {
             io.send(deviceId, pane) { r -> synchronized(this) { wait.request = r } }
@@ -170,26 +185,34 @@ class DialogBook(private val io: DialogIo) {
         synchronized(this) {
             wait = waits[key(deviceId, out.pane)] ?: return false
             val request = wait.request ?: return false
-            // An older fluxd sends no request number, so the pane is the match.
-            if (out.request != null && out.request != request) return false
+            // Only the answer to this read counts. An output without a request number cannot check a question.
+            if (out.request != request) return false
         }
         finish(wait, out)
         return true
     }
 
-    /** Takes the output that the agent screen of a pane accepted, for the reads that went through the screen. The core lock is held. */
-    fun onScreenOutput(deviceId: String, out: HerdrOutput) {
+    /**
+     * Takes the output that the agent screen of a pane accepted, for the
+     * reads that went through the screen. [screenRequest] is the number of
+     * the screen's read. Only an output with that number settles the wait,
+     * so an output without a number leaves it to its time limit. An output
+     * of the review diff gives null. The core lock is held.
+     */
+    fun onScreenOutput(deviceId: String, out: HerdrOutput, screenRequest: Long?) {
         val wait: Wait
         synchronized(this) {
             wait = waits[key(deviceId, out.pane)] ?: return
             if (wait.request != null || out.loading) return
+            if (out.request == null || out.request != screenRequest) return
         }
-        finish(wait, out)
+        finish(wait, out.takeIf { it.view == "ansi" })
     }
 
     private fun finish(wait: Wait, out: HerdrOutput?) {
         val callbacks: List<(AgentDialog?) -> Unit>
-        val dialog = out?.let { parseDialog(it, io.now()) }
+        // An answer after the time limit does not count, even when the timer has not run yet.
+        val dialog = out?.takeIf { io.elapsed() <= wait.deadline }?.let { parseDialog(it, io.now()) }
         synchronized(this) {
             if (waits[wait.key] !== wait) return
             waits.remove(wait.key)
@@ -226,6 +249,10 @@ object AgentDialogs {
             HerdrSync.readDialog(FluxCore, deviceId, pane, register)
 
         override fun now() = System.currentTimeMillis()
+
+        override fun elapsed() = android.os.SystemClock.elapsedRealtime()
+
+        override fun screenView(deviceId: String, pane: String) = HerdrSync.screenView(deviceId, pane)
 
         override fun later(ms: Long, task: () -> Unit) {
             FluxCore.scheduler.schedule(task, ms, TimeUnit.MILLISECONDS)

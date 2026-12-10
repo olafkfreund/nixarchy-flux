@@ -14,6 +14,8 @@ class AgentDialogsTest {
         var open = false
         var reading = false
         var reachable = true
+        var clock = 0L
+        var view = "ansi"
         var requests = 0L
         val sends = ArrayList<String>()
         val screenReads = ArrayList<String>()
@@ -34,6 +36,8 @@ class AgentDialogsTest {
         }
 
         override fun now() = 1_000L
+        override fun elapsed() = clock
+        override fun screenView(deviceId: String, pane: String) = view
         override fun later(ms: Long, task: () -> Unit) {
             timers += task
         }
@@ -89,7 +93,7 @@ class AgentDialogsTest {
         book.peek("d", "w2:p1") { got = it }
         assertTrue("no read of its own", io.sends.isEmpty() && io.screenReads.isEmpty())
         assertFalse("the screen keeps the output", book.onOutput("d", out(three, request = 7)))
-        book.onScreenOutput("d", out(three, request = 7))
+        book.onScreenOutput("d", out(three, request = 7), screenRequest = 7)
         assertEquals("Do you want to proceed?", got?.question)
     }
 
@@ -189,12 +193,73 @@ class AgentDialogsTest {
     }
 
     @Test
-    fun anOlderComputerAnswersWithNoRequestNumber() {
+    fun anAnswerWithoutTheRequestNumberIsNotUsed() {
+        val io = Io()
+        val book = DialogBook(io)
+        val got = ArrayList<AgentDialog?>()
+        book.peek("d", "w2:p1") { got += it }
+        assertFalse("an older fluxd's output cannot check a question", book.onOutput("d", out(three, request = null)))
+        assertTrue(got.isEmpty())
+        io.timers[0]()
+        assertEquals(listOf<AgentDialog?>(null), got)
+    }
+
+    @Test
+    fun aLateAnswerBeforeTheTimerSendsNothing() {
+        val io = Io()
+        val book = DialogBook(io)
+        val got = ArrayList<AgentDialog?>()
+        book.peek("d", "w2:p1") { got += it }
+        io.clock = DIALOG_READ_TIMEOUT_MS + 1
+        // The timer has not run, but the answer came after the time limit.
+        assertTrue(book.onOutput("d", out(three, request = 1)))
+        assertEquals(listOf<AgentDialog?>(null), got)
+    }
+
+    @Test
+    fun anAnswerAtTheTimeLimitCounts() {
         val io = Io()
         val book = DialogBook(io)
         var got: AgentDialog? = null
         book.peek("d", "w2:p1") { got = it }
-        assertTrue(book.onOutput("d", out(three, request = null)))
+        io.clock = DIALOG_READ_TIMEOUT_MS
+        book.onOutput("d", out(three, request = 1))
         assertNotNull(got)
+    }
+
+    @Test
+    fun anUnnumberedScreenOutputLeavesTheWaitPending() {
+        val io = Io().apply { open = true; reading = true }
+        val book = DialogBook(io)
+        val got = ArrayList<AgentDialog?>()
+        book.peek("d", "w2:p1") { got += it }
+        book.onScreenOutput("d", out(three, request = null), screenRequest = 7)
+        book.onScreenOutput("d", out(three, request = 6), screenRequest = 7)
+        assertTrue("an output without the screen's number does not settle the wait", got.isEmpty())
+        book.onScreenOutput("d", out(three, request = 7), screenRequest = 7)
+        assertEquals(1, got.size)
+        assertNotNull(got[0])
+    }
+
+    @Test
+    fun aDiffScreenGivesNoDialog() {
+        // The screen asks for the review diff, while its output on display is still the terminal.
+        val io = Io().apply { open = true; reading = true; view = "diff" }
+        var called = false
+        var got: AgentDialog? = parseDialog(out(three), 0)
+        DialogBook(io).peek("d", "w2:p1") { called = true; got = it }
+        assertTrue(called)
+        assertNull(got)
+        assertTrue(io.sends.isEmpty() && io.screenReads.isEmpty())
+    }
+
+    @Test
+    fun aDiffOutputOfTheScreenGivesNull() {
+        val io = Io().apply { open = true; reading = true }
+        val book = DialogBook(io)
+        val got = ArrayList<AgentDialog?>()
+        book.peek("d", "w2:p1") { got += it }
+        book.onScreenOutput("d", out(three, request = 7).copy(view = "diff"), screenRequest = 7)
+        assertEquals(listOf<AgentDialog?>(null), got)
     }
 }

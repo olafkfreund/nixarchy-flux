@@ -147,7 +147,13 @@ object HerdrSync {
         val expected = readRequests[key(d.id, out.pane)]
         if (expected != null && !expected.accepts(out, d.herdr?.review == true)) return
         d.herdrOutput = out
-        AgentDialogs.book.onScreenOutput(d.id, out)
+        AgentDialogs.book.onScreenOutput(d.id, out, expected?.id)
+    }
+
+    /** The view that the agent screen of [pane] reads: the active request, else the view a new read would ask for. */
+    fun screenView(id: String, pane: String): String = FluxCore.locked {
+        val k = key(id, pane)
+        readRequests[k]?.view ?: if (reviews.containsKey(k)) "diff" else "ansi"
     }
 
     /**
