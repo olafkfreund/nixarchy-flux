@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 89
 intent: intent/2026-12-10-89-android-notification-answer.md
 ---
