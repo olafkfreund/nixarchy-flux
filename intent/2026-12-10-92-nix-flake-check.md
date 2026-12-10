@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 92
 author: olafkfreund
 ---
@@ -52,7 +52,6 @@ release workflow or the NixOS config.
 
 ## Open questions
 
-- Should `nix flake check` also run on pushes to `master` (and before a
-  release tag), or only on pull requests? Recommendation: pull requests
-  only, as `check-linux.yml` does, since `master` takes changes only
-  through pull requests.
+None. The owner decided (2026-12-10): pull requests only, as
+`check-linux.yml` does, since `master` takes changes only through pull
+requests.
