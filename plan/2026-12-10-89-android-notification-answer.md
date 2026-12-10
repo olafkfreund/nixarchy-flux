@@ -116,7 +116,7 @@ Repo traps:
 3. `git cherry-pick -x 3ed01e5` (security fix): same hunk-only rule;
    `docs/herdr.md` hunks are dropped here and covered by step 5 → verify
    `git grep -n '^<<<<<<<'` finds nothing, `git grep -n "fun replyMatches"`
-   finds it in `AgentNotice.kt`, and `git diff 3ed01e5 --
+   finds it in `AgentDialogs.kt`, and `git diff 3ed01e5 --
    android/app/src/main/java/org/omarchy/flux/core/AgentNotice.kt
    android/app/src/main/java/org/omarchy/flux/core/AgentDialogs.kt
    android/app/src/test/java/org/omarchy/flux/core/AgentNoticeTest.kt`
