@@ -352,6 +352,8 @@ protocol or data change, so an older or newer desktop is unaffected.
 - 7 red: `git show b9119ae:android/app/src/test/java/org/omarchy/flux/core/AgentDialogsTest.kt | grep -n 'request = null)))'` → `assertTrue(book.onOutput("d", out(three, request = null)))` (an unnumbered output authorized an answer)
 - 8: AgentDialogs.kt: `DialogBook.claim(deviceId, pane, id): Long?`, `release(token)` (removes only that token), `forget` drops the pane's claims; `AgentDialogs.claim`/`release` forward. Tests: aSecondClaimOfTheSameDialogFails, aReleasedClaimCanBeClaimedAgain, aReleaseOfAnotherTokenKeepsTheClaim, forgetDropsTheClaimsOfThePane (CI in step 14)
 - 8 red: `git grep -n "fun claim" b9119ae -- android` → nothing (no guard against a second answer before the fix)
+- 9: AgentNotice.kt: Reply only when `n == 0 && dialog.question.isNotEmpty()`; AgentDialogs.kt: `replyMatches` requires a question, new `changedQuestion(d, id, ready)`. Tests: noQuestionLineGivesNoReply, replyDoesNotMatchAnEmptyQuestion, changedQuestionOnlyForADifferentId, changedQuestionNotWhenTheAgentMovedOn; existing Reply tests use questions ending in "?" (lines 41, 53, 76) (CI in step 14)
+- 9 red: `git show b9119ae:android/app/src/main/java/org/omarchy/flux/core/AgentNotice.kt | grep -n "n == 0 ->"` → the Reply branch had no question check
 
 ## Review triage
 

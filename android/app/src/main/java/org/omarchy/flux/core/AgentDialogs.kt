@@ -252,11 +252,17 @@ class DialogBook(private val io: DialogIo) {
 }
 
 /**
- * True when a Reply may send its text: the new read [d] has no choices and
- * its ID is [dialogId], the dialog of the notification.
+ * True when a Reply may send its text: the new read [d] has no choices, a
+ * question line, and its ID is [dialogId], the dialog of the notification.
  */
 fun replyMatches(d: AgentDialog?, dialogId: String): Boolean =
-    d != null && dialogId.isNotEmpty() && d.choices.isEmpty() && d.id == dialogId
+    d != null && dialogId.isNotEmpty() && d.choices.isEmpty() && d.question.isNotEmpty() && d.id == dialogId
+
+/**
+ * True when the thread shows "The question changed. Pick again.": the agent
+ * still waits ([ready]) and the new read [d] is another dialog than [id].
+ */
+fun changedQuestion(d: AgentDialog?, id: String, ready: Boolean): Boolean = ready && d != null && d.id != id
 
 /** The dialogs of the app. The notification and the answer activity use it. */
 object AgentDialogs {

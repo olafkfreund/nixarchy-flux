@@ -117,4 +117,33 @@ class AgentNoticeTest {
         val withChoices = dialog("Yes", "No")
         assertTrue(!replyMatches(withChoices, withChoices.id))
     }
+
+    @Test
+    fun noQuestionLineGivesNoReply() {
+        val n = agentNotice(blocked, dialog(question = "", lines = emptyList()), control = true, sdk = 34)
+        assertTrue("a prompt without a question line has no ID of its own", n.actions.isEmpty())
+        assertEquals("codex in billing needs input", n.title)
+    }
+
+    @Test
+    fun replyDoesNotMatchAnEmptyQuestion() {
+        val empty = dialog(question = "", lines = emptyList())
+        assertTrue(!replyMatches(empty, empty.id))
+    }
+
+    @Test
+    fun changedQuestionOnlyForADifferentId() {
+        val a = dialog("Yes", "No")
+        val b = dialog("Yes", "No", question = "Delete the branch?")
+        assertTrue(changedQuestion(b, a.id, ready = true))
+        assertTrue(!changedQuestion(a, a.id, ready = true))
+        assertTrue("a failed read is not a changed question", !changedQuestion(null, a.id, ready = true))
+    }
+
+    @Test
+    fun changedQuestionNotWhenTheAgentMovedOn() {
+        val a = dialog("Yes", "No")
+        val other = dialog(question = "", lines = listOf("Running the tests"))
+        assertTrue("an agent that stopped waiting did not change its question", !changedQuestion(other, a.id, ready = false))
+    }
 }

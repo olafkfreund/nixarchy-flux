@@ -61,7 +61,8 @@ private fun summary(dialog: AgentDialog): String {
  * from this phone. [sdk] is the Android version.
  *
  * A blocked agent with 2 or 3 choices gets 1 action for each choice. A
- * blocked agent with no choices gets Reply. Other agents get no action. With
+ * blocked agent with no choices and a question line gets Reply. Other
+ * agents get no action. With
  * [control] off, the text ends with Read only and the notification has no
  * action. Before [ANSWER_SDK], the actions open the thread and send nothing.
  */
@@ -84,7 +85,8 @@ fun agentNotice(agent: HerdrAgent, dialog: AgentDialog?, control: Boolean, sdk: 
         val kind = if (sdk >= ANSWER_SDK) NoticeKind.Choice else NoticeKind.Open
         when {
             n in 2..MAX_CHOICE_ACTIONS -> dialog.choices.forEach { actions += NoticeAction(kind, cutLabel(it.label), it.key) }
-            n == 0 -> {
+            // A prompt without a question line has no ID of its own, so it gets no Reply.
+            n == 0 && dialog.question.isNotEmpty() -> {
                 reply = true
                 actions += NoticeAction(if (sdk >= ANSWER_SDK) NoticeKind.Reply else NoticeKind.Open, "Reply", "")
             }
