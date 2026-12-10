@@ -14,6 +14,7 @@ The fork does not publish to AUR.
 | `release.yml` | Push a `v*` tag or manually select an existing tag | Validates the tag on `master` and publishes the tested Arch package, AUR recipe archive, APK signed in a separate job, Android certificate report, and signed checksums. |
 | `aur.yml` | Reusable workflow, not called by `release.yml` | AUR commit with `PKGBUILD`, `.SRCINFO`, and the install hook; the fork does not publish to AUR |
 | `windows.yml` | Push to `master` that changes `windows/` or `windows.yml`, or manual run | FluxKit tests on Windows, FluxKit tests against `fluxd` on Linux, the UI checks of the Windows app, and the self-contained `Flux.exe` as the artifact `Flux-win-x64`. Pull requests run no build. |
+| `check-nix.yml` | Pull request that changes the files the Nix package reads, `nix/`, or the flake files | `nix flake check`: the Nix packages with the Go tests in the sandbox, and the NixOS and Home Manager module checks. No release output. |
 | `pages.yml` | Push to `master` that changes `site/` or `pages.yml`, or manual run | The website in `site/` on GitHub Pages, without `site/tools/` and `site/README.md` |
 
 The workflows live in [`.github/workflows/`](../.github/workflows/).
