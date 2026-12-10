@@ -112,4 +112,6 @@ None yet.
 
 ## Evidence
 
+- 1: `actionlint .github/workflows/check-nix.yml` → no output (exit 0); paths = `nix/package.nix:22-32` fileset (go.mod, go.sum, cmd, internal, scripts, browser, gui/omarchy, gui/qml, dist, LICENSE) plus nix/**, flake.nix, flake.lock and the workflow
+
 ## Review triage
