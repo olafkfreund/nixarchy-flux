@@ -58,7 +58,7 @@ func (d *DND) Get() (on, ok bool) {
 	case "omarchy-shell":
 		ctx, cancel := context.WithTimeout(context.Background(), dndTimeout)
 		defer cancel()
-		out, err := dndCommand(ctx, "omarchy-shell", "notifications", "dndState").Output()
+		out, err := dndCommand(ctx, "omarchy-shell", "notifications", "isDnd").Output()
 		if err != nil {
 			return false, false
 		}
@@ -105,7 +105,7 @@ func (d *DND) Set(on bool) error {
 	return errors.New("no supported notification service")
 }
 
-// omarchyDND reads the output of `omarchy-shell notifications dndState`.
+// omarchyDND reads the output of `omarchy-shell notifications isDnd`.
 // The shell answers through the notification service that is running, so it
 // also works when a plugin replaces the built-in one.
 func omarchyDND(out string) (on, ok bool) {

@@ -210,6 +210,9 @@ None yet.
 - 1: `go test ./internal/core -run 'LinkLines|Peer'` → ok flux/internal/core
 - 1: `grep -n 'linkUpLine\|linkDownLine' internal/core/daemon.go` → 1015, 1138
 - O2: internal/core/linklog_test.go
+- 2 red: `go test ./internal/desktop -run DNDShellCall` (before the fix) → FAIL dnd_test.go:50: isDnd on: got false, false
+- 2: `go test ./internal/desktop` → ok flux/internal/desktop
+- O3: `go test ./internal/desktop -run DNDShellCall` → ok
 
 ## Review triage
 
