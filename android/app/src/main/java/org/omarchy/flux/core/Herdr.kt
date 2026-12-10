@@ -150,6 +150,9 @@ object HerdrSync {
         AgentDialogs.book.onScreenOutput(d.id, out, expected?.id)
     }
 
+    /** The number of the newest read of the agent screen of [pane], or null. */
+    fun screenRequest(id: String, pane: String): Long? = FluxCore.locked { readRequests[key(id, pane)]?.id }
+
     /** The view that the agent screen of [pane] reads: the active request, else the view a new read would ask for. */
     fun screenView(id: String, pane: String): String = FluxCore.locked {
         val k = key(id, pane)

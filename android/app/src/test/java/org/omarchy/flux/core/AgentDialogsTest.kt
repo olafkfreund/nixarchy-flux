@@ -23,8 +23,11 @@ class AgentDialogsTest {
 
         override fun screenOpen(deviceId: String, pane: String) = open
         override fun screenReading(deviceId: String, pane: String) = reading
-        override fun readScreen(deviceId: String, pane: String): Boolean {
+        var screenRequests = 6L
+
+        override fun readScreen(deviceId: String, pane: String, register: (Long) -> Unit): Boolean {
             screenReads += pane
+            register(++screenRequests)
             return reachable
         }
 
@@ -321,5 +324,36 @@ class AgentDialogsTest {
         val second = parseDialog(out(next), 0)!!
         assertEquals("the earlier question is still the question line", first.question, second.question)
         assertNotEquals("the new prompt below it changes the ID", first.id, second.id)
+    }
+
+    @Test
+    fun anOlderScreenReadDoesNotSettleTheWait() {
+        // The screen read of this wait is number 7. Number 6 was in flight before.
+        val io = Io().apply { open = true; reading = true }
+        val book = DialogBook(io)
+        val got = ArrayList<AgentDialog?>()
+        book.peek("d", "w2:p1") { got += it }
+        book.onScreenOutput("d", out(three, request = 6), screenRequest = 6)
+        assertTrue("the answer of an older screen read does not count", got.isEmpty())
+        book.onScreenOutput("d", out(three, request = 7), screenRequest = 7)
+        assertEquals(1, got.size)
+        assertNotNull(got[0])
+    }
+
+    @Test
+    fun forgetEndsTheReadInFlight() {
+        val io = Io()
+        val book = DialogBook(io)
+        val first = ArrayList<AgentDialog?>()
+        book.peek("d", "w2:p1") { first += it }
+        book.forget("d", "w2:p1")
+        assertEquals("the read of the question that ended gives no dialog", listOf<AgentDialog?>(null), first)
+        val second = ArrayList<AgentDialog?>()
+        book.peek("d", "w2:p1") { second += it }
+        assertEquals("a tap after forget starts its own read", 2, io.sends.size)
+        assertFalse("the answer of the old read is not used", book.onOutput("d", out(three, request = 1)))
+        assertTrue(second.isEmpty())
+        assertTrue(book.onOutput("d", out(three, request = 2)))
+        assertNotNull(second[0])
     }
 }

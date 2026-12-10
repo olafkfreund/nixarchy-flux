@@ -341,6 +341,13 @@ protocol or data change, so an older or newer desktop is unaffected.
   claims, not only `Clear`. Tests: `forgetEndsAClaimThatWaitsForItsRead`,
   `aStaleQuestionOnScreenDoesNotMatchANewPrompt`, and
   `anOpenScreenSharesItsRead` now expects the fresh screen read.
+- Step 7 (diff review codex-diff r3): `DialogIo.readScreen` registers the
+  number of the screen read it sent under the core lock, and the wait
+  settles only on that number, not on an older screen read still in
+  flight; `forget` also ends the pane's read in flight with null, so a
+  tap after the agent asked again starts its own read
+  (`HerdrSync.screenRequest`). Tests: `anOlderScreenReadDoesNotSettleTheWait`,
+  `forgetEndsTheReadInFlight`.
 
 ## Evidence
 
@@ -375,6 +382,10 @@ protocol or data change, so an older or newer desktop is unaffected.
 - 14: `go test ./...` → ok (exit 0); `gh run view 48581753395` (on 844309d) → success: testDebugUnitTest (incl. the new AgentDialogsTest and AgentNoticeTest cases), lintDebug, assembleDebug, assembleRelease, ABI checks; `gh pr checks 93` → only `android`, no `nix` check (#92 O2)
 
 ## Review triage
+
+- codex-diff r3: 2 findings
+- codex-diff r3 F1 [blocker] an older screen read answering before the fresh one is registered settles the wait => fixed (Deviations: the wait keeps its own screen request number)
+- codex-diff r3 F2 [blocker] forget leaves the read in flight, so a new claim can join the old question's read => fixed (Deviations: forget ends the wait with null)
 
 - codex-diff r2: 6 findings
 - codex-diff r2 F1 [blocker] a forget during the read leaves the old attempt able to send next to a new claim => fixed (Deviations: `holds(token)` before the send)

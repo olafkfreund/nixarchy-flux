@@ -446,7 +446,7 @@ class HerdrTest {
         val io = object : DialogIo {
             override fun screenOpen(deviceId: String, pane: String) = false
             override fun screenReading(deviceId: String, pane: String) = false
-            override fun readScreen(deviceId: String, pane: String) = true
+            override fun readScreen(deviceId: String, pane: String, register: (Long) -> Unit) = true
             override fun send(deviceId: String, pane: String, register: (Long) -> Unit): Boolean {
                 register(41)
                 return true

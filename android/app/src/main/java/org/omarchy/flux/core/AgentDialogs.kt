@@ -68,8 +68,13 @@ interface DialogIo {
     /** True while the agent screen of [pane] waits for an answer. */
     fun screenReading(deviceId: String, pane: String): Boolean
 
-    /** Asks the agent screen to read [pane] again. It returns false when the computer is not reachable. */
-    fun readScreen(deviceId: String, pane: String): Boolean
+    /**
+     * Asks the agent screen to read [pane] again. It calls [register] with
+     * the number of that read while it holds the core lock, so that its
+     * answer cannot come first. It returns false when the computer is not
+     * reachable.
+     */
+    fun readScreen(deviceId: String, pane: String, register: (Long) -> Unit): Boolean
 
     /**
      * Sends a read of [pane] with a new request number. It calls [register]
@@ -110,6 +115,9 @@ class DialogBook(private val io: DialogIo) {
 
         /** The request number of the read, or null for a read of the screen or before the send. */
         var request: Long? = null
+
+        /** The number of the screen read that this wait asked for, or null before it is sent. */
+        var screenRequest: Long? = null
     }
 
     private val waits = HashMap<String, Wait>()
@@ -126,11 +134,19 @@ class DialogBook(private val io: DialogIo) {
     fun latest(deviceId: String, pane: String): AgentDialog? = last[key(deviceId, pane)]
 
     /** Forgets the dialog of [pane], for example when the agent is no longer blocked. */
-    @Synchronized
     fun forget(deviceId: String, pane: String) {
         val k = key(deviceId, pane)
-        last.remove(k)
-        claims.keys.removeAll { it.startsWith("$k|") }
+        val ended: Wait?
+        synchronized(this) {
+            last.remove(k)
+            claims.keys.removeAll { it.startsWith("$k|") }
+            // A read in flight belongs to the question that ended, so it gives no dialog.
+            ended = waits.remove(k)
+        }
+        ended?.let { w ->
+            val callbacks = w.callbacks.toList()
+            io.post { callbacks.forEach { it(null) } }
+        }
     }
 
     /**
@@ -184,7 +200,7 @@ class DialogBook(private val io: DialogIo) {
         }
         // An open screen reads again, so its answer is not older than this time limit.
         val sent = if (screen) {
-            io.readScreen(deviceId, pane)
+            io.readScreen(deviceId, pane) { r -> synchronized(this) { wait.screenRequest = r } }
         } else {
             io.send(deviceId, pane) { r -> synchronized(this) { wait.request = r } }
         }
@@ -239,7 +255,8 @@ class DialogBook(private val io: DialogIo) {
         synchronized(this) {
             wait = waits[key(deviceId, out.pane)] ?: return
             if (wait.request != null || out.loading) return
-            if (out.request == null || out.request != screenRequest) return
+            // Only the answer to the screen read that this wait asked for counts, not an older one.
+            if (out.request == null || out.request != screenRequest || out.request != wait.screenRequest) return
         }
         finish(wait, out.takeIf { it.view == "ansi" })
     }
@@ -280,10 +297,14 @@ object AgentDialogs {
         override fun screenReading(deviceId: String, pane: String) =
             FluxCore.locked { FluxCore.device(deviceId)?.herdrOutput?.takeIf { it.pane == pane }?.loading == true }
 
-        override fun readScreen(deviceId: String, pane: String): Boolean {
+        override fun readScreen(deviceId: String, pane: String, register: (Long) -> Unit): Boolean {
             if (FluxCore.device(deviceId)?.link == null) return false
-            HerdrSync.read(FluxCore, deviceId, pane)
-            return FluxCore.locked { FluxCore.device(deviceId)?.herdrOutput?.error == null }
+            // The core lock is held from the send to the register, so the answer cannot come first.
+            return FluxCore.locked {
+                HerdrSync.read(FluxCore, deviceId, pane)
+                HerdrSync.screenRequest(deviceId, pane)?.let(register)
+                FluxCore.device(deviceId)?.herdrOutput?.error == null
+            }
         }
 
         override fun send(deviceId: String, pane: String, register: (Long) -> Unit): Boolean =
