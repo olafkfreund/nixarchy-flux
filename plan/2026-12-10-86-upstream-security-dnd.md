@@ -207,6 +207,10 @@ None yet.
 
 ## Evidence
 
+- 1: `go test ./internal/core -run 'LinkLines|Peer'` → ok flux/internal/core
+- 1: `grep -n 'linkUpLine\|linkDownLine' internal/core/daemon.go` → 1015, 1138
+- O2: internal/core/linklog_test.go
+
 ## Review triage
 
 - codex-plan r1: 7 findings

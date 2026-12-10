@@ -126,7 +126,7 @@ flux-cli status
 journalctl --user -u fluxd -n 50 --no-pager | grep "link up"
 ```
 
-The `link up` line shows the address of the link, for example `link up: Pixel 8 (10.147.17.30) paired=true`.
+The `link up` line shows the address of the link, for example `link up: Pixel 8 (<device id>) 10.147.17.30 paired=true`.
 
 ## Access and security
 
