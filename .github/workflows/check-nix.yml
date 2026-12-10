@@ -1,0 +1,36 @@
+name: Nix PR checks
+
+on:
+  pull_request:
+    # The files the Nix build reads (the flux-core and flux-gui filesets in nix/package.nix), the Nix files and this workflow.
+    paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'scripts/**'
+      - 'browser/**'
+      - 'gui/app/**'
+      - 'gui/omarchy/**'
+      - 'gui/qml/**'
+      - 'dist/**'
+      - 'LICENSE'
+      - 'nix/**'
+      - 'flake.nix'
+      - 'flake.lock'
+      - '.github/workflows/check-nix.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      # Builds every checks.x86_64-linux output, flux-core with the Go tests in the sandbox included.
+      - name: Build the packages and run the flake checks
+        run: nix flake check -L
