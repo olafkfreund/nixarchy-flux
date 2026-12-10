@@ -218,6 +218,9 @@ Revert the merge commit of the PR. No config, data or protocol changes.
 - 3: `flux-nix approve status` (branch build, packager=nix) → "sudo does not ask the phone. To turn it on, set services.flux.approve.services in NixOS." and "polkit-1 cannot ask the phone: polkit-1 is not supported on Nix"
 - 3: `flux-nix doctor` → "- polkit-1 cannot ask the phone: polkit-1 is not supported on Nix", no "not installed" line
 - O4: internal/approve/reason_test.go
+- 4: `go test ./internal/ipc -run 'WriterCapsSendBuffer|SlowClient' -v` → PASS TestSlowClientDoesNotBlock, PASS TestWriterCapsSendBuffer
+- 4: mutation `sendBuffer = 4 << 20` → FAIL ipc_test.go:520: send buffer is 8388608 bytes, want 131072 or less (reverted)
+- O1: `go test ./internal/ipc` → ok flux/internal/ipc
 - O2: `flux-nix doctor` → "✓ herdr-core 0.1.21 runs, so the phone can show the agents of the herdr app"
 
 ## Review triage
