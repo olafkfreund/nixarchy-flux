@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 92
 spec: spec/2026-12-10-92-nix-flake-check.md
 tiers:
