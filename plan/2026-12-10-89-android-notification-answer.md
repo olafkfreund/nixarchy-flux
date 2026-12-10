@@ -22,6 +22,7 @@ reviewers:
   - codex (diff): "diff reviewer from a provider other than the implementer (Claude)"
 files:
   - plan/2026-12-10-89-android-notification-answer.md
+  - intent/2026-12-10-89-android-notification-answer.md   # the task's intent, renamed when WP6 was dropped
   - spec/2026-12-10-89-android-notification-answer.md   # pick order, changed line, docs and O2 timing after plan review
   - android/app/src/main/AndroidManifest.xml
   - android/app/src/main/java/org/omarchy/flux/core/AgentDialogs.kt
@@ -330,6 +331,16 @@ protocol or data change, so an older or newer desktop is unaffected.
 - Step 5: upstream's passage says **Agent control**; the fork has no such
   label, so the text says "replies are on for the computer
   (`herdr_control = true`)", the fork's term in `## Answer an agent`.
+- Steps 7, 8 and 10 (diff review codex-diff r2): an answer re-checks that
+  it still holds its claim just before the send (`DialogBook.holds`), so a
+  `forget` during the read stops it; `peek` always asks an open screen
+  for a fresh read instead of joining an older one (its read can wait
+  15 s); a free-text dialog ID also takes the last 12 output lines, so a
+  question line still on screen above a new prompt does not give the
+  same ID; `AgentAlert.Finished` also forgets the pane's dialog and
+  claims, not only `Clear`. Tests: `forgetEndsAClaimThatWaitsForItsRead`,
+  `aStaleQuestionOnScreenDoesNotMatchANewPrompt`, and
+  `anOpenScreenSharesItsRead` now expects the fresh screen read.
 
 ## Evidence
 
@@ -361,8 +372,17 @@ protocol or data change, so an older or newer desktop is unaffected.
 - 11 red: `git show b9119ae:android/app/src/main/java/org/omarchy/flux/core/Android.kt | grep -n 'setIdentifier("$deviceId|$pane|${a.kind}|${a.key}")'` → the identity had no dialog ID
 - 13: `gh issue create` → https://github.com/olafkfreund/nixarchy-flux/issues/95 (Check the dialog in fluxd before typing an answer)
 - 12: `git diff -U0 docs/herdr.md` → hunks at 287 and 299-307, inside `### Answer from the notification` (278) before `## Home screen widget` (313): no Reply without a question line, numbered reads only, lock re-check, the read-time limit with a link to #95, one answer per question, the notification stays until the agent stops waiting
+- 14: `go test ./...` → ok (exit 0); `git push` → PR #93 updated; Android CI pending
 
 ## Review triage
+
+- codex-diff r2: 6 findings
+- codex-diff r2 F1 [blocker] a forget during the read leaves the old attempt able to send next to a new claim => fixed (Deviations: `holds(token)` before the send)
+- codex-diff r2 F2 [blocker] a free-text question line still on screen gives a new prompt the old dialog ID => fixed (Deviations: free-text ID takes the last 12 lines)
+- codex-diff r2 F3 [blocker] a tap that joins an older screen read gets a fresh 3 s limit => fixed (Deviations: always a fresh screen read)
+- codex-diff r2 F4 a later rejection of the send does not release the claim => rejected: the notification stays and a second tap opens the thread, where the answer can be sent again; docs/herdr.md says so; tying claims to send request numbers is not worth the code for a retry the thread already gives
+- codex-diff r2 F5 a pane that stopped waiting without AgentAlert.Clear keeps its claim => fixed (Deviations: Finished also forgets); the reconnect case with a fresh Idle or Done pane still keeps it, which fails closed (the notification opens the thread)
+- codex-diff r2 F6 the intent file is missing from files: => fixed (files: lists the intent)
 
 - codex-plan r2: 9 findings
 - codex-plan r2 F1 [blocker] step 7 leaves the shared screen read open to unnumbered output => fixed (step 7: numbered screen output only)

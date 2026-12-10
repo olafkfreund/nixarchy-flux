@@ -105,9 +105,17 @@ class AgentAnswerActivity : ComponentActivity() {
         d?.herdr?.control == true && d.herdr?.agent(pane)?.status == AgentStatus.Blocked
     }
 
-    /** True when the phone was locked again before the send. Then Flux sends nothing and the notification stays. */
-    private fun lockedNow(): Boolean = android.os.Build.VERSION.SDK_INT >= ANSWER_SDK &&
-        getSystemService(KeyguardManager::class.java)?.isDeviceLocked != false
+    /**
+     * True when the phone was locked again before the send, or when this
+     * answer lost its claim because the agent stopped waiting during the
+     * read. Then Flux sends nothing.
+     */
+    private fun mustStop(): Boolean {
+        val token = claim
+        if (token == null || !AgentDialogs.holds(token)) return true
+        return android.os.Build.VERSION.SDK_INT >= ANSWER_SDK &&
+            getSystemService(KeyguardManager::class.java)?.isDeviceLocked != false
+    }
 
     private fun answer(device: String, pane: String, choice: String, dialogId: String, text: String?) {
         if (!ready(device, pane)) {
@@ -126,7 +134,7 @@ class AgentAnswerActivity : ComponentActivity() {
                 // Reply sends only while the dialog is the one of the notification.
                 if (!replyMatches(d, dialogId) || !ok) {
                     openThread(device, pane, changed = changedQuestion(d, dialogId, ok))
-                } else if (lockedNow()) {
+                } else if (mustStop()) {
                     stop()
                 } else {
                     HerdrSync.sendPrompt(FluxCore, device, pane, text, answer = true)
@@ -145,7 +153,7 @@ class AgentAnswerActivity : ComponentActivity() {
             openThread(device, pane, changed = changedQuestion(d, dialogId, ok))
             return
         }
-        if (lockedNow()) {
+        if (mustStop()) {
             stop()
             return
         }

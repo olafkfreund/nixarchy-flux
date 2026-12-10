@@ -55,7 +55,9 @@ fun parseDialog(out: HerdrOutput, at: Long): AgentDialog? {
     val question = ask?.question?.takeIf { it.isNotEmpty() }
         ?: if (choices.isEmpty()) texts.takeLast(12).lastOrNull { it.trim().endsWith("?") }?.trim().orEmpty() else ""
     val lines = ask?.lines.orEmpty()
-    return AgentDialog(question, lines, choices, ask?.command ?: false, dialogId(question, lines, choices.map { it.label }), at)
+    // A free-text question line can be an earlier one that is still on screen, so its ID also takes the last lines.
+    val idLines = if (choices.isEmpty()) lines + texts.takeLast(12) else lines
+    return AgentDialog(question, lines, choices, ask?.command ?: false, dialogId(question, idLines, choices.map { it.label }), at)
 }
 
 /** What [DialogBook] needs from the app. The tests replace it. */
@@ -147,6 +149,10 @@ class DialogBook(private val io: DialogIo) {
         return token
     }
 
+    /** True while [token] still holds its claim. [forget] ends every claim of the pane. */
+    @Synchronized
+    fun holds(token: Long): Boolean = token in claims.values
+
     /** Gives back the claim of [token]. Another answer's claim stays. */
     @Synchronized
     fun release(token: Long) {
@@ -176,8 +182,9 @@ class DialogBook(private val io: DialogIo) {
             finish(wait, null)
             return
         }
+        // An open screen reads again, so its answer is not older than this time limit.
         val sent = if (screen) {
-            io.screenReading(deviceId, pane) || io.readScreen(deviceId, pane)
+            io.readScreen(deviceId, pane)
         } else {
             io.send(deviceId, pane) { r -> synchronized(this) { wait.request = r } }
         }
@@ -311,6 +318,8 @@ object AgentDialogs {
     fun claim(deviceId: String, pane: String, id: String): Long? = book.claim(deviceId, pane, id)
 
     fun release(token: Long) = book.release(token)
+
+    fun holds(token: Long): Boolean = book.holds(token)
 }
 
 /**

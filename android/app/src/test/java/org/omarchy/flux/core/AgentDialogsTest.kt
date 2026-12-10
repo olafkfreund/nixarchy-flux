@@ -91,7 +91,8 @@ class AgentDialogsTest {
         val book = DialogBook(io)
         var got: AgentDialog? = null
         book.peek("d", "w2:p1") { got = it }
-        assertTrue("no read of its own", io.sends.isEmpty() && io.screenReads.isEmpty())
+        assertTrue("no numbered read of its own", io.sends.isEmpty())
+        assertEquals("the screen reads again, also while an older read waits", listOf("w2:p1"), io.screenReads)
         assertFalse("the screen keeps the output", book.onOutput("d", out(three, request = 7)))
         book.onScreenOutput("d", out(three, request = 7), screenRequest = 7)
         assertEquals("Do you want to proceed?", got?.question)
@@ -298,5 +299,27 @@ class AgentDialogsTest {
         book.forget("d", "w2:p1")
         assertNotNull(book.claim("d", "w2:p1", "a"))
         assertNull("the other pane keeps its claim", book.claim("d", "w2:p2", "a"))
+    }
+
+    @Test
+    fun forgetEndsAClaimThatWaitsForItsRead() {
+        val book = DialogBook(Io())
+        val token = book.claim("d", "w2:p1", "a")!!
+        assertTrue(book.holds(token))
+        book.forget("d", "w2:p1")
+        assertFalse("the agent stopped waiting during the read", book.holds(token))
+        val again = book.claim("d", "w2:p1", "a")!!
+        assertFalse("a new claim does not revive the old one", book.holds(token))
+        assertTrue(book.holds(again))
+    }
+
+    @Test
+    fun aStaleQuestionOnScreenDoesNotMatchANewPrompt() {
+        val asked = "Which database should I migrate?\n\n staging\n"
+        val next = "Which database should I migrate?\n\n staging\n\nMigrated staging.\nEnter the release name\n"
+        val first = parseDialog(out(asked), 0)!!
+        val second = parseDialog(out(next), 0)!!
+        assertEquals("the earlier question is still the question line", first.question, second.question)
+        assertNotEquals("the new prompt below it changes the ID", first.id, second.id)
     }
 }

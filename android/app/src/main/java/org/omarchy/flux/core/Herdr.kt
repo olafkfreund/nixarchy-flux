@@ -711,6 +711,8 @@ object HerdrSync {
                     if (core.settings.agentInputAlerts) showBlocked(core, id, computer, a.agent)
                 }
                 is AgentAlert.Finished -> {
+                    // The agent stopped waiting, so a later question can be answered again.
+                    AgentDialogs.forget(id, a.pane)
                     if (!core.settings.agentDoneAlerts) {
                         Android.cancelAgent(core.app, id, a.pane)
                         continue
