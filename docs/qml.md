@@ -235,6 +235,12 @@ To use a `qmltestrunner` in another folder, set `QMLTESTRUNNER`:
 make test-gui QMLTESTRUNNER=/usr/lib64/qt6/bin/qmltestrunner
 ```
 
+Without `/usr/lib/qt6/bin/qmltestrunner`, the target runs the `qmltestrunner` on the `PATH` and adds the `qml` folder beside it to `QML_IMPORT_PATH`. On NixOS:
+
+```sh
+nix shell nixpkgs#qt6.qtdeclarative -c make test-gui
+```
+
 ## Qt app
 
 `flux-gui` keeps 1 window for each user. The first `flux-gui` takes a lock on
